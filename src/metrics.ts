@@ -344,19 +344,39 @@ export async function computeSessionMetrics(
 
 // Aggregate per-session metrics into project-level summary.
 // Used when the cursor is on a project row and we want overview stats.
+//
+// IMPORTANT: processes sessions with a small concurrency cap. Parsing many
+// large JSONL files in parallel on a heavy project (9+ sessions, some 50MB+)
+// caused V8 OOM crashes.
 export async function computeProjectMetrics(
   project: Project,
   perSessionCache?: Map<string, SessionMetrics>,
 ): Promise<SessionMetrics> {
-  const allMetrics: SessionMetrics[] = await Promise.all(
-    project.sessions.map(async (s) => {
+  const CONCURRENCY = 3;
+  const allMetrics: SessionMetrics[] = new Array(project.sessions.length);
+  let cursor = 0;
+
+  async function worker(): Promise<void> {
+    while (true) {
+      const i = cursor++;
+      if (i >= project.sessions.length) return;
+      const s = project.sessions[i]!;
       const cached = perSessionCache?.get(s.sessionId);
-      if (cached) return cached;
+      if (cached) {
+        allMetrics[i] = cached;
+        continue;
+      }
       const m = await computeSessionMetrics(s);
       perSessionCache?.set(s.sessionId, m);
-      return m;
-    }),
+      allMetrics[i] = m;
+    }
+  }
+
+  const workers = Array.from(
+    { length: Math.min(CONCURRENCY, project.sessions.length) },
+    () => worker(),
   );
+  await Promise.all(workers);
 
   // Sum scalar fields
   let turns = 0;

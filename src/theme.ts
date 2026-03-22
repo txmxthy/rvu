@@ -13,11 +13,12 @@ export const ACCENT = "#8B5BF5";        // violet — borders, headings
 export const ACCENT_SOFT = "#A78BF5";   // lighter violet
 export const HIGHLIGHT = "#5BE0F5";      // cyan-teal — selection + search matches (harmonizes with violet)
 export const HIGHLIGHT_SOFT = "#A7ECF5"; // faded cyan for subtle emphasis
-export const GOLD = "#F5D45B";          // cost values only (numeric/semantic)
+export const COST = "#7BF5A0";          // mint-green — cost values (was gold; gold clashed with violet)
+export const GOLD = COST;               // back-compat alias (deprecated, prefer COST)
 export const DIM_BAR = "#2A2D3A";       // unfilled bar cells (blue-black, not neutral grey)
 export const MUTED = "#6B7080";         // dim text/labels
 export const SUCCESS = "#7BF5C2";       // mint — for 100% 1-shot, LIVE badges
-export const WARN = "#F5D45B";          // amber
+export const WARN = "#F5D45B";          // amber (used sparingly)
 export const DANGER = "#F55B8C";        // rose
 
 // Section header colors — each module in the preview pane

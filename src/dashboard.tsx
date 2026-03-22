@@ -31,6 +31,7 @@ import {
   ACCENT,
   ACCENT_SOFT,
   HIGHLIGHT,
+  COST,
   GOLD,
   DIM_BAR,
   MUTED,
@@ -267,6 +268,19 @@ function SessionList({
           const cursor = selected ? "❯ " : "  ";
           const cursorColor = c(ACCENT);
           const parts = highlightMatches(row.project.name, searchQuery);
+
+          // Sum cost across cached session metrics for this project
+          let projectCost = 0;
+          let coveredSessions = 0;
+          for (const s of row.project.sessions) {
+            const m = metricsMap.get(s.sessionId);
+            if (m) {
+              projectCost += m.totalCost;
+              coveredSessions++;
+            }
+          }
+          const showCost = coveredSessions > 0 && projectCost > 0;
+
           return (
             <Text key={`p-${row.project.originalPath}`} wrap="truncate">
               <Text color={cursorColor}>{cursor}</Text>
@@ -285,6 +299,12 @@ function SessionList({
                 )}
               </Text>
               <Text color={c(MUTED)}> ({row.project.sessions.length})</Text>
+              {showCost && (
+                <Text color={c(COST)}>
+                  {"  "}
+                  {formatCost(projectCost)}
+                </Text>
+              )}
             </Text>
           );
         }
@@ -989,6 +1009,14 @@ function App({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedKey]);
 
+  // Memoize calendar day-aggregation — recompute only when inputs actually change.
+  // Without this, every frame would re-walk thousands of sessions and allocate
+  // fresh Maps, feeding V8 heap pressure.
+  const calendarByDay = useMemo(
+    () => aggregateByDay(calendarProjects, metricsMap).byDay,
+    [calendarProjects, metricsMap, metricsVersion],
+  );
+
   // Scan all sessions (bypasses current --since) for calendar view
   const openCalendar = useCallback(async () => {
     setCalendarMode(true);
@@ -1317,7 +1345,7 @@ function App({
           </Box>
         ) : (
           <CalendarHeatmap
-            byDay={aggregateByDay(calendarProjects, metricsMap).byDay}
+            byDay={calendarByDay}
             metric={calendarMetric}
             weeks={calendarWeeks}
             width={termWidth}
