@@ -228,38 +228,14 @@ function computeOverview(
   };
 }
 
-function Overview({
-  stats,
-  isWarming,
-  squareSpinner,
-}: {
-  stats: OverviewStats;
-  isWarming: boolean;
-  squareSpinner: string;
-}) {
-  const fullyLoaded = stats.coveredSessions === stats.totalSessions;
-  const showSpinner = isWarming && !fullyLoaded;
-
+function Overview({ stats }: { stats: OverviewStats }) {
   return (
-    <Box
-      flexDirection="column"
-      paddingX={1}
-      borderStyle="round"
-      borderColor={c(ACCENT_SOFT)}
-    >
+    <Box flexDirection="column" paddingX={1}>
       <Box>
-        {showSpinner ? (
-          <Text bold color={c(MUTED)}>
-            {squareSpinner}
-            <Text> </Text>
-            <Text>computing</Text>
-          </Text>
-        ) : (
-          <Text bold color={c(COST)}>
-            {formatCost(stats.totalCost)}
-            <Text color={c(MUTED)}> {getCurrencyCode()}</Text>
-          </Text>
-        )}
+        <Text bold color={c(COST)}>
+          {formatCost(stats.totalCost)}
+          <Text color={c(MUTED)}> {getCurrencyCode()}</Text>
+        </Text>
         <Text color={c(MUTED)}> cost  </Text>
         <Text bold>{formatCount(stats.totalCalls)}</Text>
         <Text color={c(MUTED)}> calls  </Text>
@@ -269,11 +245,6 @@ function Overview({
           {stats.cacheHitPct.toFixed(0)}%
         </Text>
         <Text color={c(MUTED)}> cache hit</Text>
-        {showSpinner && (
-          <Text color={c(MUTED)}>
-            {"  "}({stats.coveredSessions}/{stats.totalSessions})
-          </Text>
-        )}
       </Box>
       <Box>
         <Text color={c(MUTED)}>
@@ -404,25 +375,26 @@ function SessionList({
           const glyph = row.collapsed ? "▸" : "▾";
           const cursor = selected ? "❯ " : "  ";
           const parts = highlightMatches(row.project.name, searchQuery);
+          // Visual gap above every project except the very first row in the list
+          const isFirstProject = actualIndex === 0;
 
-          // Sum cost across cached session metrics for this project
+          // Sum cost across cached session metrics for this project.
+          // Show progressively as metrics land — no spinner.
           let projectCost = 0;
-          let coveredSessions = 0;
           for (const s of row.project.sessions) {
             const m = metricsMap.get(s.sessionId);
-            if (m) {
-              projectCost += m.totalCost;
-              coveredSessions++;
-            }
+            if (m) projectCost += m.totalCost;
           }
-          const allCached = coveredSessions === row.project.sessions.length;
-          const showCost = allCached && projectCost > 0;
+          const showCost = projectCost > 0;
           const costText = showCost ? formatCost(projectCost) : "";
-          // Spinner while warming and not yet fully cached for this project
-          const showSpinner = isWarming && !allCached;
 
           return (
-            <Box key={`p-${row.project.originalPath}`} width={width}>
+            <Box
+              key={`p-${row.project.originalPath}`}
+              width={width}
+              marginTop={isFirstProject ? 0 : 1}
+              marginBottom={!row.collapsed ? 1 : 0}
+            >
               <Box flexGrow={1} flexShrink={1} minWidth={0}>
                 <Text wrap="truncate-end">
                   <Text color={c(ACCENT)}>{cursor}</Text>
@@ -443,13 +415,9 @@ function SessionList({
                   <Text color={c(MUTED)}> ({row.project.sessions.length})</Text>
                 </Text>
               </Box>
-              {(costText || showSpinner) && (
+              {costText && (
                 <Box flexShrink={0} marginRight={1}>
-                  {showSpinner ? (
-                    <Text color={c(MUTED)}>{squareSpinner}</Text>
-                  ) : (
-                    <Text color={c(COST)}>{costText}</Text>
-                  )}
+                  <Text color={c(COST)}>{costText}</Text>
                 </Box>
               )}
             </Box>
@@ -1089,7 +1057,9 @@ function App({
   const wide = termWidth >= 90;
   const leftWidth = wide ? Math.floor(termWidth * 0.55) : termWidth;
   const rightWidth = wide ? termWidth - leftWidth : 0;
-  const listHeight = Math.max(5, termHeight - 2);
+  // Reserve 2 lines for the borderless overview banner when it's visible
+  const overviewLines = !calendarMode ? 2 : 0;
+  const listHeight = Math.max(5, termHeight - 2 - overviewLines);
 
   const spinner = useSpinner(metricsLoading);
   const squareSpinner = useSquareSpinner(isWarming);
@@ -1532,11 +1502,7 @@ function App({
       />
 
       {!loading && !calendarMode && sessionCount > 0 && (
-        <Overview
-          stats={overviewStats}
-          isWarming={isWarming}
-          squareSpinner={squareSpinner}
-        />
+        <Overview stats={overviewStats} />
       )}
 
       {calendarMode ? (
