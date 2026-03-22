@@ -56,27 +56,4 @@ export function shortProjectName(fullPath: string): string {
   return parts.slice(-2).join("/");
 }
 
-function toHex(r: number, g: number, b: number): string {
-  return (
-    "#" +
-    [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")
-  );
-}
-
-function lerp(a: number, b: number, t: number): number {
-  return a + t * (b - a);
-}
-
-// CodeBurn-style gradient: Blue → Amber → Orange
-export function gradientColor(pct: number): string {
-  if (pct <= 0.33) {
-    const t = pct / 0.33;
-    return toHex(lerp(91, 245, t), lerp(158, 200, t), lerp(245, 91, t));
-  }
-  if (pct <= 0.66) {
-    const t = (pct - 0.33) / 0.33;
-    return toHex(lerp(245, 255, t), lerp(200, 140, t), lerp(91, 66, t));
-  }
-  const t = (pct - 0.66) / 0.34;
-  return toHex(lerp(255, 245, t), lerp(140, 91, t), lerp(66, 91, t));
-}
+// gradientColor moved to theme.ts

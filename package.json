@@ -1,10 +1,10 @@
 {
-  "name": "claude-sessions",
+  "name": "rvu",
   "version": "0.1.0",
-  "description": "Global session browser and launcher for Claude Code",
+  "description": "Global TUI session browser for Claude Code — review and resume any past session",
   "type": "module",
   "bin": {
-    "claude-sessions": "dist/cli.js"
+    "rvu": "dist/cli.js"
   },
   "files": ["dist"],
   "scripts": {

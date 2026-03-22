@@ -32,21 +32,7 @@ export const CATEGORY_LABELS: Record<ActivityCategory, string> = {
   general: "General",
 };
 
-export const CATEGORY_COLORS: Record<ActivityCategory, string> = {
-  coding: "#5B9EF5",
-  debugging: "#F55B5B",
-  feature: "#5BF58C",
-  refactoring: "#F5E05B",
-  testing: "#E05BF5",
-  exploration: "#5BF5E0",
-  planning: "#7B9EF5",
-  delegation: "#F5C85B",
-  git: "#CCCCCC",
-  "build/deploy": "#5BF5A0",
-  conversation: "#888888",
-  brainstorming: "#F55BE0",
-  general: "#666666",
-};
+// CATEGORY_COLORS moved to theme.ts
 
 const TEST_PATTERNS = /\b(test|pytest|vitest|jest|mocha|spec|coverage|npm\s+test|npx\s+vitest|npx\s+jest)\b/i;
 const GIT_PATTERNS = /\bgit\s+(push|pull|commit|merge|rebase|checkout|branch|stash|log|diff|status|add|reset|cherry-pick|tag)\b/i;

@@ -7,6 +7,7 @@ import type {
   ActivityBreakdown,
   ModelBreakdown,
   ToolCount,
+  Project,
 } from "./types.js";
 import type { ActivityCategory } from "./classifier.js";
 import {
@@ -338,5 +339,121 @@ export async function computeSessionMetrics(
     firstMessage,
     lastMessage,
     slug,
+  };
+}
+
+// Aggregate per-session metrics into project-level summary.
+// Used when the cursor is on a project row and we want overview stats.
+export async function computeProjectMetrics(
+  project: Project,
+  perSessionCache?: Map<string, SessionMetrics>,
+): Promise<SessionMetrics> {
+  const allMetrics: SessionMetrics[] = await Promise.all(
+    project.sessions.map(async (s) => {
+      const cached = perSessionCache?.get(s.sessionId);
+      if (cached) return cached;
+      const m = await computeSessionMetrics(s);
+      perSessionCache?.set(s.sessionId, m);
+      return m;
+    }),
+  );
+
+  // Sum scalar fields
+  let turns = 0;
+  let totalCost = 0;
+  let totalInputTokens = 0;
+  let totalOutputTokens = 0;
+  let totalCacheReadTokens = 0;
+  let totalCacheWriteTokens = 0;
+  for (const m of allMetrics) {
+    turns += m.turns;
+    totalCost += m.totalCost;
+    totalInputTokens += m.totalInputTokens;
+    totalOutputTokens += m.totalOutputTokens;
+    totalCacheReadTokens += m.totalCacheReadTokens;
+    totalCacheWriteTokens += m.totalCacheWriteTokens;
+  }
+
+  // Merge breakdowns
+  const activityMap = new Map<string, ActivityBreakdown>();
+  const modelMap = new Map<string, ModelBreakdown>();
+  const coreToolMap = new Map<string, number>();
+  const shellMap = new Map<string, number>();
+  const mcpMap = new Map<string, number>();
+
+  for (const m of allMetrics) {
+    for (const a of m.activities) {
+      let agg = activityMap.get(a.category);
+      if (!agg) {
+        agg = {
+          category: a.category,
+          cost: 0,
+          turns: 0,
+          editTurns: 0,
+          oneShotTurns: 0,
+        };
+        activityMap.set(a.category, agg);
+      }
+      agg.cost += a.cost;
+      agg.turns += a.turns;
+      agg.editTurns += a.editTurns;
+      agg.oneShotTurns += a.oneShotTurns;
+    }
+    for (const mb of m.models) {
+      let agg = modelMap.get(mb.model);
+      if (!agg) {
+        agg = {
+          model: mb.model,
+          cost: 0,
+          calls: 0,
+          inputTokens: 0,
+          outputTokens: 0,
+        };
+        modelMap.set(mb.model, agg);
+      }
+      agg.cost += mb.cost;
+      agg.calls += mb.calls;
+      agg.inputTokens += mb.inputTokens;
+      agg.outputTokens += mb.outputTokens;
+    }
+    for (const t of m.coreTools) coreToolMap.set(t.name, (coreToolMap.get(t.name) ?? 0) + t.calls);
+    for (const t of m.shellCommands) shellMap.set(t.name, (shellMap.get(t.name) ?? 0) + t.calls);
+    for (const t of m.mcpServers) mcpMap.set(t.name, (mcpMap.get(t.name) ?? 0) + t.calls);
+  }
+
+  const toCounts = (map: Map<string, number>): ToolCount[] =>
+    [...map.entries()]
+      .map(([name, calls]) => ({ name, calls }))
+      .sort((a, b) => b.calls - a.calls);
+
+  const cacheHitPct =
+    totalInputTokens + totalCacheReadTokens > 0
+      ? (totalCacheReadTokens / (totalInputTokens + totalCacheReadTokens)) * 100
+      : 0;
+
+  // Use the most-recent session's last message as the "last message" for the project
+  const mostRecent = [...project.sessions].sort(
+    (a, b) => new Date(b.modified).getTime() - new Date(a.modified).getTime(),
+  )[0];
+  const mostRecentMetrics = mostRecent
+    ? allMetrics[project.sessions.indexOf(mostRecent)]
+    : undefined;
+
+  return {
+    turns,
+    totalCost,
+    cacheHitPct,
+    totalInputTokens,
+    totalOutputTokens,
+    totalCacheReadTokens,
+    totalCacheWriteTokens,
+    activities: [...activityMap.values()].sort((a, b) => b.cost - a.cost),
+    models: [...modelMap.values()].sort((a, b) => b.cost - a.cost),
+    coreTools: toCounts(coreToolMap),
+    shellCommands: toCounts(shellMap),
+    mcpServers: toCounts(mcpMap),
+    firstMessage: mostRecentMetrics?.firstMessage ?? null,
+    lastMessage: mostRecentMetrics?.lastMessage ?? null,
+    slug: null,
   };
 }
