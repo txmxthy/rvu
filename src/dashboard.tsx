@@ -81,6 +81,8 @@ function useTerminalSize() {
 }
 
 const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+// Quadrant blocks rotating clockwise — the "spinning square" effect
+const SQUARE_FRAMES = ["▖", "▘", "▝", "▗"];
 
 function useSpinner(active: boolean) {
   const [frame, setFrame] = useState(0);
@@ -93,6 +95,19 @@ function useSpinner(active: boolean) {
     return () => clearInterval(id);
   }, [active]);
   return SPINNER_FRAMES[frame]!;
+}
+
+function useSquareSpinner(active: boolean) {
+  const [frame, setFrame] = useState(0);
+  useEffect(() => {
+    if (!active) return;
+    const id = setInterval(
+      () => setFrame((f) => (f + 1) % SQUARE_FRAMES.length),
+      140,
+    );
+    return () => clearInterval(id);
+  }, [active]);
+  return SQUARE_FRAMES[frame]!;
 }
 
 // ============================================================================
@@ -245,6 +260,8 @@ function SessionList({
   scrollOffset,
   searchQuery,
   metricsMap,
+  isWarming,
+  squareSpinner,
 }: {
   rows: Row[];
   selectedIndex: number;
@@ -253,6 +270,8 @@ function SessionList({
   scrollOffset: number;
   searchQuery: string;
   metricsMap: Map<string, SessionMetrics>;
+  isWarming: boolean;
+  squareSpinner: string;
 }) {
   const visibleRows = rows.slice(scrollOffset, scrollOffset + height);
   const maxWidth = width - 4;
@@ -278,8 +297,11 @@ function SessionList({
               coveredSessions++;
             }
           }
-          const showCost = coveredSessions > 0 && projectCost > 0;
+          const allCached = coveredSessions === row.project.sessions.length;
+          const showCost = allCached && projectCost > 0;
           const costText = showCost ? formatCost(projectCost) : "";
+          // Spinner while warming and not yet fully cached for this project
+          const showSpinner = isWarming && !allCached;
 
           return (
             <Box key={`p-${row.project.originalPath}`} width={width}>
@@ -303,9 +325,13 @@ function SessionList({
                   <Text color={c(MUTED)}> ({row.project.sessions.length})</Text>
                 </Text>
               </Box>
-              {costText && (
+              {(costText || showSpinner) && (
                 <Box flexShrink={0} marginRight={1}>
-                  <Text color={c(COST)}>{costText}</Text>
+                  {showSpinner ? (
+                    <Text color={c(MUTED)}>{squareSpinner}</Text>
+                  ) : (
+                    <Text color={c(COST)}>{costText}</Text>
+                  )}
                 </Box>
               )}
             </Box>
@@ -886,6 +912,7 @@ function App({
   const [metricsLoading, setMetricsLoading] = useState(false);
   const [metricsVersion, setMetricsVersion] = useState(0); // bumps on cache update
   const [batchLoading, setBatchLoading] = useState(false);
+  const [isWarming, setIsWarming] = useState(false);
   const [summaryProgress, setSummaryProgress] = useState<{
     done: number;
     total: number;
@@ -940,6 +967,7 @@ function App({
   const listHeight = Math.max(5, termHeight - 2);
 
   const spinner = useSpinner(metricsLoading);
+  const squareSpinner = useSquareSpinner(isWarming);
 
   // Load sessions
   useEffect(() => {
@@ -967,6 +995,9 @@ function App({
   const warmMetricsInBackground = useCallback(
     async (projects: Project[]) => {
       const allSessions = projects.flatMap((p) => p.sessions);
+      if (allSessions.length === 0) return;
+
+      setIsWarming(true);
       const queue = [...allSessions];
       const CONCURRENCY = 2;
       let processed = 0;
@@ -992,6 +1023,7 @@ function App({
       );
       await Promise.all(workers);
       setMetricsVersion((v) => v + 1);
+      setIsWarming(false);
     },
     [],
   );
@@ -1418,6 +1450,8 @@ function App({
             scrollOffset={scrollOffset}
             searchQuery={searchQuery}
             metricsMap={metricsMap}
+            isWarming={isWarming}
+            squareSpinner={squareSpinner}
           />
           {wide && (
             <PreviewPane
