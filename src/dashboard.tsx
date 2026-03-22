@@ -258,7 +258,7 @@ function computeOverview(
 
 function Overview({ stats }: { stats: OverviewStats }) {
   return (
-    <Box flexDirection="column" paddingX={1}>
+    <Box flexDirection="column" paddingX={1} marginBottom={1}>
       <Box>
         <Text bold color={c(COST)}>
           {formatCost(stats.totalCost)}
@@ -1092,7 +1092,8 @@ function App({
   // Overview now lives inside the left column above the session list.
   // The right pane gets the full listHeight; the session list inside the
   // left column gets listHeight - overviewLines.
-  const overviewLines = !calendarMode ? 2 : 0;
+  // overviewLines = 2 content lines + 1 trailing blank gap.
+  const overviewLines = !calendarMode ? 3 : 0;
   const listHeight = Math.max(5, termHeight - 2);
 
   const spinner = useSpinner(metricsLoading);
