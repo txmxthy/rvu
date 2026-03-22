@@ -1,0 +1,97 @@
+import type { ActivityCategory } from "./classifier.js";
+
+export interface SessionIndexEntry {
+  sessionId: string;
+  fullPath: string;
+  fileMtime: number;
+  firstPrompt: string;
+  summary: string;
+  messageCount: number;
+  created: string;
+  modified: string;
+  gitBranch: string;
+  projectPath: string;
+  isSidechain: boolean;
+}
+
+export interface SessionsIndex {
+  version: number;
+  entries: SessionIndexEntry[];
+  originalPath: string;
+}
+
+export interface Session {
+  sessionId: string;
+  fullPath: string;
+  fileMtime: number;
+  firstPrompt: string;
+  summary: string;
+  messageCount: number;
+  created: string;
+  modified: string;
+  gitBranch: string;
+  projectPath: string;
+  isSidechain: boolean;
+  projectName: string;
+  isActive: boolean;
+}
+
+export interface Project {
+  originalPath: string;
+  name: string;
+  sessions: Session[];
+}
+
+export interface FilterOptions {
+  since: Date;
+  until: Date;
+  branch?: string;
+  project?: string;
+  search?: string;
+}
+
+export interface TokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheCreationTokens: number;
+  cacheReadTokens: number;
+}
+
+export interface ActivityBreakdown {
+  category: ActivityCategory;
+  cost: number;
+  turns: number;
+  editTurns: number;
+  oneShotTurns: number;
+}
+
+export interface ModelBreakdown {
+  model: string;
+  cost: number;
+  calls: number;
+  inputTokens: number;
+  outputTokens: number;
+}
+
+export interface ToolCount {
+  name: string;
+  calls: number;
+}
+
+export interface SessionMetrics {
+  turns: number;
+  totalCost: number;
+  cacheHitPct: number;
+  totalInputTokens: number;
+  totalOutputTokens: number;
+  totalCacheReadTokens: number;
+  totalCacheWriteTokens: number;
+  activities: ActivityBreakdown[];
+  models: ModelBreakdown[];
+  coreTools: ToolCount[];
+  shellCommands: ToolCount[];
+  mcpServers: ToolCount[];
+  firstMessage: string | null;
+  lastMessage: string | null;
+  slug: string | null;
+}

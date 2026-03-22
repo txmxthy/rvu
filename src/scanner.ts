@@ -1,0 +1,249 @@
+import { readdir, readFile, stat } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { createInterface } from "node:readline";
+import { join } from "node:path";
+import { homedir } from "node:os";
+import type {
+  Session,
+  SessionsIndex,
+  Project,
+  FilterOptions,
+} from "./types.js";
+import { applyFilters } from "./filter.js";
+import { shortProjectName } from "./format.js";
+
+function getClaudeDir(): string {
+  return process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
+}
+
+function decodeProjectPath(dirName: string): string {
+  // Encoded as: -Users-dev-Projects-myapp
+  // Original:   /Users/dev/Projects/myapp
+  // Heuristic: replace leading dash with /, then try to reconstruct
+  // by checking which path segments exist on disk
+  const withSlashes = dirName.replace(/^-/, "/").replace(/-/g, "/");
+  return withSlashes;
+}
+
+interface JsonlFirstUserMessage {
+  sessionId: string;
+  slug?: string;
+  cwd?: string;
+  gitBranch?: string;
+  firstPrompt: string;
+}
+
+async function readJsonlMetadata(
+  filePath: string,
+): Promise<JsonlFirstUserMessage | null> {
+  try {
+    const stream = createReadStream(filePath, { encoding: "utf-8" });
+    const rl = createInterface({ input: stream, crlfDelay: Infinity });
+    let linesRead = 0;
+
+    for await (const line of rl) {
+      linesRead++;
+      if (linesRead > 20) break; // Don't read too far
+
+      try {
+        const parsed = JSON.parse(line);
+        if (parsed.type === "user" && parsed.message) {
+          const content =
+            typeof parsed.message.content === "string"
+              ? parsed.message.content
+              : Array.isArray(parsed.message.content)
+                ? parsed.message.content
+                    .filter((b: { type: string }) => b.type === "text")
+                    .map((b: { text: string }) => b.text)
+                    .join(" ")
+                : "";
+
+          rl.close();
+          stream.destroy();
+          return {
+            sessionId: parsed.sessionId,
+            slug: parsed.slug,
+            cwd: parsed.cwd,
+            gitBranch: parsed.gitBranch,
+            firstPrompt: content,
+          };
+        }
+      } catch {
+        // Skip unparseable lines
+      }
+    }
+
+    rl.close();
+    stream.destroy();
+  } catch {
+    // File read error
+  }
+  return null;
+}
+
+async function scanProjectDir(
+  projectsDir: string,
+  dir: string,
+  filter: FilterOptions,
+): Promise<Project | null> {
+  const dirPath = join(projectsDir, dir);
+  const now = Date.now();
+
+  // Track sessions from index by ID to avoid duplicates
+  const indexedSessionIds = new Set<string>();
+  let originalPath: string | null = null;
+  let sessions: Session[] = [];
+
+  // Try reading sessions-index.json first (fast path)
+  const indexPath = join(dirPath, "sessions-index.json");
+  try {
+    const raw = await readFile(indexPath, "utf-8");
+    const index: SessionsIndex = JSON.parse(raw);
+    originalPath = index.originalPath;
+
+    if (index.entries?.length) {
+      for (const e of index.entries) {
+        if (e.isSidechain) continue;
+        indexedSessionIds.add(e.sessionId);
+        sessions.push({
+          ...e,
+          projectName: "", // Set later
+          isActive: now - e.fileMtime < 60_000,
+        });
+      }
+    }
+  } catch {
+    // No index or corrupt — that's fine, we'll scan JSONL files
+  }
+
+  // Scan for JSONL files not in the index
+  try {
+    const files = await readdir(dirPath);
+    const jsonlFiles = files.filter(
+      (f) => f.endsWith(".jsonl") && f !== "sessions-index.json",
+    );
+
+    // Process unindexed JSONL files
+    const unindexedFiles = jsonlFiles.filter((f) => {
+      const sessionId = f.replace(".jsonl", "");
+      return !indexedSessionIds.has(sessionId);
+    });
+
+    if (unindexedFiles.length > 0) {
+      await Promise.all(
+        unindexedFiles.map(async (file) => {
+          const filePath = join(dirPath, file);
+          const sessionId = file.replace(".jsonl", "");
+
+          try {
+            const fileStat = await stat(filePath);
+            const mtime = fileStat.mtimeMs;
+
+            // Quick date filter before reading file contents
+            const fileModified = new Date(fileStat.mtime);
+            if (fileModified < filter.since || fileModified > filter.until) return;
+
+            const meta = await readJsonlMetadata(filePath);
+            const modified = fileStat.mtime.toISOString();
+            const created = fileStat.birthtime.toISOString();
+
+            // Use cwd from JSONL to get the original path if we don't have it
+            if (!originalPath && meta?.cwd) {
+              originalPath = meta.cwd;
+            }
+
+            sessions.push({
+              sessionId,
+              fullPath: filePath,
+              fileMtime: mtime,
+              firstPrompt: meta?.firstPrompt || "",
+              summary: "", // No summary without index
+              messageCount: 0, // Unknown without full parse
+              created,
+              modified,
+              gitBranch: meta?.gitBranch || "",
+              projectPath: meta?.cwd || originalPath || decodeProjectPath(dir),
+              isSidechain: false,
+              projectName: "", // Set later
+              isActive: now - mtime < 60_000,
+            });
+          } catch {
+            // Skip files we can't stat/read
+          }
+        }),
+      );
+    }
+  } catch {
+    // Can't read directory
+  }
+
+  if (sessions.length === 0) return null;
+
+  // Resolve project path and name
+  if (!originalPath) {
+    // Try to get it from any session's projectPath
+    const withCwd = sessions.find((s) => s.projectPath);
+    originalPath = withCwd?.projectPath || decodeProjectPath(dir);
+  }
+
+  const projName = shortProjectName(originalPath);
+
+  // Set project name on all sessions
+  for (const s of sessions) {
+    s.projectName = projName;
+    if (!s.projectPath) {
+      s.projectPath = originalPath!;
+    }
+  }
+
+  const filtered = applyFilters(sessions, filter);
+  if (filtered.length === 0) return null;
+
+  // Sort by modified descending
+  filtered.sort(
+    (a, b) =>
+      new Date(b.modified).getTime() - new Date(a.modified).getTime(),
+  );
+
+  return {
+    originalPath: originalPath!,
+    name: projName,
+    sessions: filtered,
+  };
+}
+
+export async function scanAllSessions(
+  filter: FilterOptions,
+): Promise<Project[]> {
+  const projectsDir = join(getClaudeDir(), "projects");
+
+  let dirs: string[];
+  try {
+    dirs = await readdir(projectsDir);
+  } catch {
+    return [];
+  }
+
+  const results = await Promise.all(
+    dirs.map((dir) => scanProjectDir(projectsDir, dir, filter)),
+  );
+
+  const projects = results.filter((p): p is Project => p !== null);
+
+  // Sort projects by most recent session
+  projects.sort((a, b) => {
+    const aTime = new Date(a.sessions[0]!.modified).getTime();
+    const bTime = new Date(b.sessions[0]!.modified).getTime();
+    return bTime - aTime;
+  });
+
+  return projects;
+}
+
+export function flattenSessions(projects: Project[]): Session[] {
+  return projects.flatMap((p) => p.sessions);
+}
+
+export function totalSessionCount(projects: Project[]): number {
+  return projects.reduce((sum, p) => sum + p.sessions.length, 0);
+}
