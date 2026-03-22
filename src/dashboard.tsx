@@ -711,10 +711,7 @@ function PreviewPane({
         width={width}
         height={height}
         flexDirection="column"
-        borderStyle="single"
-        borderTop={false}
-        borderRight={false}
-        borderBottom={false}
+        borderStyle="round"
         borderColor={c(MUTED)}
         paddingX={1}
       >
@@ -733,10 +730,7 @@ function PreviewPane({
       width={width}
       height={height}
       flexDirection="column"
-      borderStyle="single"
-      borderTop={false}
-      borderRight={false}
-      borderBottom={false}
+      borderStyle="round"
       borderColor={c(ACCENT)}
       paddingX={1}
       overflowY="hidden"
