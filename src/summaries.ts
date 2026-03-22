@@ -125,8 +125,11 @@ export async function extractTranscriptText(
   return pieces.join("").slice(0, maxChars);
 }
 
+// Exported so the scanner can detect & hide sessions created by rvu summarize
+export const RVU_SUMMARY_MARKER = "[rvu-summarize]";
+
 const SUMMARY_PROMPT =
-  "Summarise this session in 6-10 words. Only output the phrase itself, no quotes, no lead-in, no period.";
+  `${RVU_SUMMARY_MARKER} Summarise this session in 6-10 words. Only output the phrase itself, no quotes, no lead-in, no period.`;
 
 // Spawn `claude -p` to generate a summary. Returns the text or throws.
 export function summarizeWithClaude(transcriptText: string): Promise<string> {

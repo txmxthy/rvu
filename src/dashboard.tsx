@@ -81,29 +81,6 @@ function useTerminalSize() {
 
 const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
-type ActivityFilter = ActivityCategory | "all";
-
-const ACTIVITY_FILTER_ORDER: ActivityFilter[] = [
-  "all",
-  "code",
-  "debug",
-  "feat",
-  "refactor",
-  "test",
-  "explore",
-  "plan",
-  "agents",
-  "vcs",
-  "build",
-  "deploy",
-  "chat",
-];
-
-function nextActivityFilter(current: ActivityFilter): ActivityFilter {
-  const idx = ACTIVITY_FILTER_ORDER.indexOf(current);
-  return ACTIVITY_FILTER_ORDER[(idx + 1) % ACTIVITY_FILTER_ORDER.length]!;
-}
-
 function useSpinner(active: boolean) {
   const [frame, setFrame] = useState(0);
   useEffect(() => {
@@ -180,7 +157,6 @@ function highlightMatches(
 function Header({
   filterLabel,
   sortMode,
-  activityFilter,
   sessionCount,
   matchCount,
   searchMode,
@@ -191,7 +167,6 @@ function Header({
 }: {
   filterLabel: string;
   sortMode: SortMode;
-  activityFilter: ActivityFilter;
   sessionCount: number;
   matchCount: number | null;
   searchMode: boolean;
@@ -216,14 +191,6 @@ function Header({
         <Text color={c(ACCENT_SOFT)}>{filterLabel}</Text>
         <Text color={c(MUTED)}> · sort: </Text>
         <Text color={c(HIGHLIGHT)}>{SORT_LABELS[sortMode]}</Text>
-        {activityFilter !== "all" && (
-          <>
-            <Text color={c(MUTED)}> · </Text>
-            <Text color={c(CATEGORY_COLORS[activityFilter])}>
-              [{CATEGORY_LABELS[activityFilter].toLowerCase()}]
-            </Text>
-          </>
-        )}
         <Text color={c(MUTED)}>
           {"  "}
           {matchCount !== null
@@ -327,10 +294,9 @@ function SessionList({
         const cursor = selected ? "  ❯ " : "    ";
         const titleText = row.session.title || row.session.sessionId.slice(0, 8);
         const metrics = metricsMap.get(row.session.sessionId);
-        const primaryActivity = metrics?.activities[0];
 
-        // Reserve space for: cursor(4) + icon(2) + meta-tail(~34) + breathing room
-        const titleMax = Math.max(10, maxWidth - 40);
+        // Reserve space for: cursor(4) + icon(2) + meta-tail(~26) + breathing room
+        const titleMax = Math.max(10, maxWidth - 32);
         const nameParts = highlightMatches(
           truncate(titleText, titleMax),
           searchQuery,
@@ -357,14 +323,6 @@ function SessionList({
                 {"  "}
                 {truncate(row.session.titleSubtitle, 36)}
               </Text>
-            )}
-            {primaryActivity && (
-              <>
-                <Text color={c(MUTED)}>{"  "}</Text>
-                <Text color={c(CATEGORY_COLORS[primaryActivity.category])}>
-                  [{CATEGORY_LABELS[primaryActivity.category].toLowerCase()}]
-                </Text>
-              </>
             )}
             <Text color={c(MUTED)}>
               {"  "}
@@ -766,7 +724,6 @@ function HelpOverlay({ width, height }: { width: number; height: number }) {
     ["zc / zo / za", "collapse all / expand all / toggle"],
     ["/", "search (esc to clear)"],
     ["s", "cycle sort: recent → count → cost → a–z"],
-    ["f", "cycle activity filter (all / code / debug / …)"],
     ["c", "open calendar heatmap (m / M to cycle metrics)"],
     ["T", "toggle show empty/ghost sessions"],
     ["M", "load metrics for visible sessions"],
@@ -861,7 +818,6 @@ function StatusBar({
           <Text bold color={c(ACCENT_SOFT)}>Enter</Text> open{"  "}
           <Text bold color={c(ACCENT_SOFT)}>/</Text> search{"  "}
           <Text bold color={c(ACCENT_SOFT)}>s</Text> sort{"  "}
-          <Text bold color={c(ACCENT_SOFT)}>f</Text> activity{"  "}
           <Text bold color={c(ACCENT_SOFT)}>c</Text> calendar{"  "}
           <Text bold color={c(ACCENT_SOFT)}>S</Text> summarise{"  "}
           <Text bold color={c(ACCENT_SOFT)}>q</Text> quit
@@ -917,7 +873,6 @@ function App({
     total: number;
   } | null>(null);
   const [summaryRefresh, setSummaryRefresh] = useState(0);
-  const [activityFilter, setActivityFilter] = useState<ActivityFilter>("all");
   const [showTrivial, setShowTrivial] = useState(false);
   const [calendarMode, setCalendarMode] = useState(false);
   const [calendarMetric, setCalendarMetric] = useState<HeatmapMetric>("cost");
@@ -938,30 +893,19 @@ function App({
 
   const projects = useMemo(() => {
     void summaryRefresh; // re-derive rows on summary updates
-    void metricsVersion; // re-derive on metrics cache update
 
-    const cache = getSessionMetricsCache();
-
-    // Filter sessions by trivial / activity, then drop empty projects
+    // Hide trivial (empty/ghost) sessions unless user toggles
     const filtered = rawProjects
       .map((p) => ({
         ...p,
         sessions: p.sessions.filter((s) => {
-          // Hide trivial (empty/ghost) sessions unless user toggles
-          if (!showTrivial) {
-            if (
-              s.titleKind === "empty" &&
-              s.fileSize < 2000 &&
-              (s.messageCount ?? 0) === 0
-            ) {
-              return false;
-            }
-          }
-          if (activityFilter !== "all") {
-            const m = cache.get(s.sessionId);
-            // Unknown metrics → keep visible so the user sees them while loading
-            if (!m || m.activities.length === 0) return true;
-            if (m.activities[0]!.category !== activityFilter) return false;
+          if (showTrivial) return true;
+          if (
+            s.titleKind === "empty" &&
+            s.fileSize < 2000 &&
+            (s.messageCount ?? 0) === 0
+          ) {
+            return false;
           }
           return true;
         }),
@@ -969,14 +913,7 @@ function App({
       .filter((p) => p.sessions.length > 0);
 
     return sortProjects(filtered, sortMode);
-  }, [
-    rawProjects,
-    sortMode,
-    summaryRefresh,
-    metricsVersion,
-    activityFilter,
-    showTrivial,
-  ]);
+  }, [rawProjects, sortMode, summaryRefresh, showTrivial]);
   const rows = useMemo(() => buildRows(projects, collapsed), [projects, collapsed]);
 
   const wide = termWidth >= 90;
@@ -1012,10 +949,18 @@ function App({
     }
   }, [rows.length]);
 
+  // Stable identity key for the selected target — prevents re-fetch when `rows`
+  // changes for other reasons (sort, metric version bump, collapse toggles).
+  const selectedRow = rows[selectedIndex];
+  const selectedKey = selectedRow
+    ? selectedRow.kind === "session"
+      ? `s:${selectedRow.session.sessionId}`
+      : `p:${selectedRow.project.originalPath}`
+    : null;
+
   // Compute metrics for selected row
   useEffect(() => {
-    const row = rows[selectedIndex];
-    if (!row) {
+    if (!selectedRow) {
       setMetrics(null);
       setMetricsLoading(false);
       return;
@@ -1026,9 +971,9 @@ function App({
     setMetricsLoading(true);
 
     const promise =
-      row.kind === "session"
-        ? enrichSession(row.session)
-        : enrichProject(row.project);
+      selectedRow.kind === "session"
+        ? enrichSession(selectedRow.session)
+        : enrichProject(selectedRow.project);
 
     promise.then((data) => {
       if (!cancelled) {
@@ -1040,7 +985,9 @@ function App({
     return () => {
       cancelled = true;
     };
-  }, [selectedIndex, rows]);
+    // Re-fetch only when the selected target identity changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedKey]);
 
   // Scan all sessions (bypasses current --since) for calendar view
   const openCalendar = useCallback(async () => {
@@ -1091,20 +1038,20 @@ function App({
     setSummaryProgress(null);
   }, [rows, rawProjects]);
 
-  // Batch compute: run through visible sessions and enrich them (respects cache)
+  // Batch compute: run through visible sessions and enrich them (respects cache).
+  // Bumps metricsVersion only at the end to avoid re-render storms.
   const batchCompute = useCallback(async () => {
     setBatchLoading(true);
     const visibleSessions = rows
       .filter((r): r is Extract<Row, { kind: "session" }> => r.kind === "session")
-      .slice(0, 50); // cap to keep startup reasonable
+      .slice(0, 50);
 
-    // Small concurrency: process 4 at a time
     const batchSize = 4;
     for (let i = 0; i < visibleSessions.length; i += batchSize) {
       const batch = visibleSessions.slice(i, i + batchSize);
       await Promise.all(batch.map((r) => enrichSession(r.session)));
-      setMetricsVersion((v) => v + 1);
     }
+    setMetricsVersion((v) => v + 1);
     setBatchLoading(false);
   }, [rows]);
 
@@ -1302,11 +1249,6 @@ function App({
       return;
     }
 
-    if (input === "f") {
-      setActivityFilter((cur) => nextActivityFilter(cur));
-      return;
-    }
-
     if (input === "T") {
       setShowTrivial((v) => !v);
       return;
@@ -1339,8 +1281,7 @@ function App({
     }
   });
 
-  // Derive preview target
-  const selectedRow = rows[selectedIndex];
+  // Derive preview target (selectedRow already computed above)
   const previewTarget: PreviewTarget | null = selectedRow
     ? selectedRow.kind === "session"
       ? { kind: "session", session: selectedRow.session }
@@ -1359,7 +1300,6 @@ function App({
       <Header
         filterLabel={filterLabel}
         sortMode={sortMode}
-        activityFilter={activityFilter}
         sessionCount={sessionCount}
         matchCount={matchCount}
         searchMode={searchMode}

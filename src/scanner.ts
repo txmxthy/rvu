@@ -12,7 +12,12 @@ import type {
 import { applyFilters } from "./filter.js";
 import { shortProjectName } from "./format.js";
 import { extractTitle } from "./title.js";
-import { loadAllSummaries } from "./summaries.js";
+import { loadAllSummaries, RVU_SUMMARY_MARKER } from "./summaries.js";
+
+function isRvuSummarizerSession(firstPrompt: string): boolean {
+  if (!firstPrompt) return false;
+  return firstPrompt.includes(RVU_SUMMARY_MARKER);
+}
 
 function getClaudeDir(): string {
   return process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
@@ -106,7 +111,9 @@ async function scanProjectDir(
 
     if (index.entries?.length) {
       // Stat each indexed JSONL in parallel for file size
-      const indexEntries = index.entries.filter((e) => !e.isSidechain);
+      const indexEntries = index.entries.filter(
+        (e) => !e.isSidechain && !isRvuSummarizerSession(e.firstPrompt),
+      );
       await Promise.all(
         indexEntries.map(async (e) => {
           indexedSessionIds.add(e.sessionId);
@@ -175,6 +182,8 @@ async function scanProjectDir(
             }
 
             const firstPrompt = meta?.firstPrompt || "";
+            if (isRvuSummarizerSession(firstPrompt)) return;
+
             const rvuSummary = rvuSummaries.get(sessionId);
             const t = rvuSummary
               ? { title: rvuSummary, kind: "user" as const, subtitle: undefined }
