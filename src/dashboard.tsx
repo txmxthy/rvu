@@ -1095,9 +1095,11 @@ function App({
   const wide = termWidth >= 90;
   const leftWidth = wide ? Math.floor(termWidth * 0.55) : termWidth;
   const rightWidth = wide ? termWidth - leftWidth : 0;
-  // Reserve 2 lines for the borderless overview banner when it's visible
+  // Overview now lives inside the left column above the session list.
+  // The right pane gets the full listHeight; the session list inside the
+  // left column gets listHeight - overviewLines.
   const overviewLines = !calendarMode ? 2 : 0;
-  const listHeight = Math.max(5, termHeight - 2 - overviewLines);
+  const listHeight = Math.max(5, termHeight - 2);
 
   const spinner = useSpinner(metricsLoading);
   const squareSpinner = useSquareSpinner(isWarming);
@@ -1559,10 +1561,6 @@ function App({
         spinner={spinner}
       />
 
-      {!loading && !calendarMode && sessionCount > 0 && (
-        <Overview stats={overviewStats} />
-      )}
-
       {calendarMode ? (
         calendarLoading ? (
           <Box paddingX={2} paddingY={1}>
@@ -1599,17 +1597,22 @@ function App({
         </Box>
       ) : (
         <Box flexDirection="row">
-          <SessionList
-            rows={rows}
-            selectedIndex={selectedIndex}
-            height={listHeight}
-            width={leftWidth}
-            scrollOffset={scrollOffset}
-            searchQuery={searchQuery}
-            metricsMap={metricsMap}
-            isWarming={isWarming}
-            squareSpinner={squareSpinner}
-          />
+          {/* Left column — overview banner sits above the session list,
+              so the right preview pane runs full height alongside */}
+          <Box flexDirection="column" width={leftWidth}>
+            <Overview stats={overviewStats} />
+            <SessionList
+              rows={rows}
+              selectedIndex={selectedIndex}
+              height={listHeight - overviewLines}
+              width={leftWidth}
+              scrollOffset={scrollOffset}
+              searchQuery={searchQuery}
+              metricsMap={metricsMap}
+              isWarming={isWarming}
+              squareSpinner={squareSpinner}
+            />
+          </Box>
           {wide && (
             <PreviewPane
               target={previewTarget}
