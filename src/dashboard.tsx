@@ -45,6 +45,13 @@ import { sortProjects, nextSortMode, SORT_LABELS } from "./sort.js";
 import type { SortMode } from "./sort.js";
 import { resumeSession } from "./resume.js";
 import { summarizeBatch } from "./summaries.js";
+import { CalendarHeatmap } from "./calendar.js";
+import {
+  aggregateByDay,
+  nextMetric,
+  prevMetric,
+} from "./aggregation.js";
+import type { HeatmapMetric } from "./aggregation.js";
 
 // ============================================================================
 // Hooks
@@ -753,6 +760,7 @@ function HelpOverlay({ width, height }: { width: number; height: number }) {
     ["/", "search (esc to clear)"],
     ["s", "cycle sort: recent → count → cost → a–z"],
     ["f", "cycle activity filter (all / code / debug / …)"],
+    ["c", "open calendar heatmap (m / M to cycle metrics)"],
     ["T", "toggle show empty/ghost sessions"],
     ["M", "load metrics for visible sessions"],
     ["S", "generate summaries (spawns claude -p)"],
@@ -847,6 +855,7 @@ function StatusBar({
           <Text bold color={c(ACCENT_SOFT)}>/</Text> search{"  "}
           <Text bold color={c(ACCENT_SOFT)}>s</Text> sort{"  "}
           <Text bold color={c(ACCENT_SOFT)}>f</Text> activity{"  "}
+          <Text bold color={c(ACCENT_SOFT)}>c</Text> calendar{"  "}
           <Text bold color={c(ACCENT_SOFT)}>S</Text> summarise{"  "}
           <Text bold color={c(ACCENT_SOFT)}>q</Text> quit
         </Text>
@@ -903,6 +912,11 @@ function App({
   const [summaryRefresh, setSummaryRefresh] = useState(0);
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>("all");
   const [showTrivial, setShowTrivial] = useState(false);
+  const [calendarMode, setCalendarMode] = useState(false);
+  const [calendarMetric, setCalendarMetric] = useState<HeatmapMetric>("cost");
+  const [calendarWeeks, setCalendarWeeks] = useState(26); // 6 months default
+  const [calendarProjects, setCalendarProjects] = useState<Project[]>([]);
+  const [calendarLoading, setCalendarLoading] = useState(false);
   const [searchMode, setSearchMode] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
@@ -1021,6 +1035,20 @@ function App({
     };
   }, [selectedIndex, rows]);
 
+  // Scan all sessions (bypasses current --since) for calendar view
+  const openCalendar = useCallback(async () => {
+    setCalendarMode(true);
+    if (calendarProjects.length > 0) return; // already loaded
+    setCalendarLoading(true);
+    const allTime = {
+      since: new Date(0),
+      until: new Date(),
+    };
+    const p = await scanAllSessions(allTime);
+    setCalendarProjects(p);
+    setCalendarLoading(false);
+  }, [calendarProjects.length]);
+
   // Batch summarize: spawn claude -p to generate summaries for visible sessions.
   // Progress counter updates the header; titles refresh once each summary lands.
   const batchSummarize = useCallback(async () => {
@@ -1111,6 +1139,26 @@ function App({
   }, []);
 
   useInput((input, key) => {
+    // Calendar mode has its own keymap
+    if (calendarMode) {
+      if (input === "c" || key.escape || input === "q") {
+        setCalendarMode(false);
+        return;
+      }
+      if (input === "m") {
+        setCalendarMetric((m) => nextMetric(m));
+        return;
+      }
+      if (input === "M") {
+        setCalendarMetric((m) => prevMetric(m));
+        return;
+      }
+      if (input === "1") { setCalendarWeeks(13); return; }
+      if (input === "2") { setCalendarWeeks(26); return; }
+      if (input === "3") { setCalendarWeeks(52); return; }
+      return;
+    }
+
     // Help overlay: any key dismisses
     if (showHelp) {
       setShowHelp(false);
@@ -1257,6 +1305,11 @@ function App({
       return;
     }
 
+    if (input === "c") {
+      openCalendar();
+      return;
+    }
+
     if (input === "1") { switchFilter("today"); return; }
     if (input === "2") { switchFilter("week"); return; }
     if (input === "3") { switchFilter("month"); return; }
@@ -1309,7 +1362,22 @@ function App({
         spinner={spinner}
       />
 
-      {loading ? (
+      {calendarMode ? (
+        calendarLoading ? (
+          <Box paddingX={2} paddingY={1}>
+            <Text color={c(ACCENT)}>{spinner}</Text>
+            <Text color={c(MUTED)}> Scanning all sessions for calendar…</Text>
+          </Box>
+        ) : (
+          <CalendarHeatmap
+            byDay={aggregateByDay(calendarProjects, metricsMap).byDay}
+            metric={calendarMetric}
+            weeks={calendarWeeks}
+            width={termWidth}
+            height={listHeight}
+          />
+        )
+      ) : loading ? (
         <Box paddingX={2} paddingY={1}>
           <Text color={c(ACCENT)}>{spinner}</Text>
           <Text color={c(MUTED)}> Scanning sessions…</Text>
