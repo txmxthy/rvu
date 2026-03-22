@@ -1,57 +1,95 @@
-// Ported from CodeBurn v0.5.2 classifier.ts
-// https://github.com/AgentSeal/codeburn
+// Activity classifier — derives a category per turn from tool usage + user message.
+// Activity classifier — derives a category per turn from tool usage + user message keywords.
 
 export type ActivityCategory =
-  | "coding"
-  | "debugging"
-  | "feature"
-  | "refactoring"
-  | "testing"
-  | "exploration"
-  | "planning"
-  | "delegation"
-  | "git"
-  | "build/deploy"
-  | "conversation"
-  | "brainstorming"
-  | "general";
+  | "code"
+  | "debug"
+  | "feat"
+  | "refactor"
+  | "test"
+  | "explore"
+  | "plan"
+  | "agents"
+  | "vcs"
+  | "build"
+  | "deploy"
+  | "chat"
+  | "misc";
 
 export const CATEGORY_LABELS: Record<ActivityCategory, string> = {
-  coding: "Coding",
-  debugging: "Debugging",
-  feature: "Feature Dev",
-  refactoring: "Refactoring",
-  testing: "Testing",
-  exploration: "Exploration",
-  planning: "Planning",
-  delegation: "Delegation",
-  git: "Git Ops",
-  "build/deploy": "Build/Deploy",
-  conversation: "Conversation",
-  brainstorming: "Brainstorming",
-  general: "General",
+  code: "Code",
+  debug: "Debug",
+  feat: "Feat",
+  refactor: "Refactor",
+  test: "Test",
+  explore: "Explore",
+  plan: "Plan",
+  agents: "Agents",
+  vcs: "Version Ctrl",
+  build: "Build",
+  deploy: "Deploy",
+  chat: "Chatting",
+  misc: "Misc",
 };
 
-// CATEGORY_COLORS moved to theme.ts
+// -------------------- trigger patterns --------------------
 
-const TEST_PATTERNS = /\b(test|pytest|vitest|jest|mocha|spec|coverage|npm\s+test|npx\s+vitest|npx\s+jest)\b/i;
-const GIT_PATTERNS = /\bgit\s+(push|pull|commit|merge|rebase|checkout|branch|stash|log|diff|status|add|reset|cherry-pick|tag)\b/i;
-const INSTALL_PATTERNS = /\b(npm\s+install|pip\s+install|brew\s+install|apt\s+install|cargo\s+add)\b/i;
-const DEBUG_KEYWORDS = /\b(fix|bug|error|broken|failing|crash|issue|debug|traceback|exception|stack\s*trace|not\s+working|wrong|unexpected|status\s+code|404|500|401|403)\b/i;
-const FEATURE_KEYWORDS = /\b(add|create|implement|new|build|feature|introduce|set\s*up|scaffold|generate|make\s+(?:a|me|the)|write\s+(?:a|me|the))\b/i;
-const REFACTOR_KEYWORDS = /\b(refactor|clean\s*up|rename|reorganize|simplify|extract|restructure|move|migrate|split)\b/i;
-const BRAINSTORM_KEYWORDS = /\b(brainstorm|idea|what\s+if|explore|think\s+about|approach|strategy|design|consider|how\s+should|what\s+would|opinion|suggest|recommend)\b/i;
-const RESEARCH_KEYWORDS = /\b(research|investigate|look\s+into|find\s+out|check|search|analyze|review|understand|explain|how\s+does|what\s+is|show\s+me|list|compare)\b/i;
+const TEST_PATTERNS =
+  /\b(test|pytest|vitest|jest|mocha|spec|coverage|npm\s+test|npx\s+vitest|npx\s+jest)\b/i;
+
+const GIT_PATTERNS =
+  /\bgit\s+(push|pull|commit|merge|rebase|checkout|branch|stash|log|diff|status|add|reset|cherry-pick|tag|fetch|clone)\b/i;
+
+// Compilation / packaging / dependency install
+const BUILD_PATTERNS =
+  /\b(npm\s+(install|i|run\s+build|ci)|pnpm\s+(install|i|build|add)|yarn\s+(install|build|add)|pip(3?)\s+install|poetry\s+(install|build|lock)|brew\s+install|apt(-get)?\s+install|cargo\s+(add|build|install)|go\s+(build|install|mod)|make(\s|$)|mvn\s+(install|package|build|compile)|gradle\s+(build|assemble)|tsc(\s|$)|webpack|vite\s+build|rollup|esbuild|docker(-compose)?\s+build|rustup)\b/i;
+
+// Deployment / infrastructure / cloud
+const DEPLOY_PATTERNS =
+  /\b(kubectl|k9s|helm|terraform|pulumi|ansible(-playbook)?|fly(ctl)?\s+deploy|vercel(\s|$)|netlify(\s|$)|gcloud|cdk\s+(deploy|synth|bootstrap)|aws\s+(s3|deploy|ecr|ecs|eks|lambda|cloudfront|iam|secretsmanager)|docker\s+push|serverless\s+deploy|railway\s+up|kamal|skaffold|argocd|tilt|nomad|consul)\b/i;
+
+const DEBUG_KEYWORDS =
+  /\b(fix|bug|error|broken|failing|crash|issue|debug|traceback|exception|stack\s*trace|not\s+working|wrong|unexpected|status\s+code|404|500|401|403)\b/i;
+
+const FEATURE_KEYWORDS =
+  /\b(add|create|implement|new|build|feature|introduce|set\s*up|scaffold|generate|make\s+(?:a|me|the)|write\s+(?:a|me|the))\b/i;
+
+const REFACTOR_KEYWORDS =
+  /\b(refactor|clean\s*up|rename|reorganize|simplify|extract|restructure|move|migrate|split)\b/i;
+
+const BRAINSTORM_KEYWORDS =
+  /\b(brainstorm|idea|what\s+if|explore|think\s+about|approach|strategy|design|consider|how\s+should|what\s+would|opinion|suggest|recommend)\b/i;
+
+const RESEARCH_KEYWORDS =
+  /\b(research|investigate|look\s+into|find\s+out|check|search|analyze|review|understand|explain|how\s+does|what\s+is|show\s+me|list|compare)\b/i;
+
+// -------------------- tool sets --------------------
 
 export const EDIT_TOOLS = new Set([
-  "Edit", "Write", "FileEditTool", "FileWriteTool", "NotebookEdit", "cursor:edit",
+  "Edit",
+  "Write",
+  "FileEditTool",
+  "FileWriteTool",
+  "NotebookEdit",
+  "cursor:edit",
 ]);
 export const READ_TOOLS = new Set([
-  "Read", "Grep", "Glob", "FileReadTool", "GrepTool", "GlobTool",
+  "Read",
+  "Grep",
+  "Glob",
+  "FileReadTool",
+  "GrepTool",
+  "GlobTool",
 ]);
 export const BASH_TOOLS = new Set(["Bash", "BashTool", "PowerShellTool"]);
 export const TASK_TOOLS = new Set([
-  "TaskCreate", "TaskUpdate", "TaskGet", "TaskList", "TaskOutput", "TaskStop", "TodoWrite",
+  "TaskCreate",
+  "TaskUpdate",
+  "TaskGet",
+  "TaskList",
+  "TaskOutput",
+  "TaskStop",
+  "TodoWrite",
 ]);
 
 function hasEditTools(tools: string[]): boolean {
@@ -67,7 +105,9 @@ function hasTaskTools(tools: string[]): boolean {
   return tools.some((t) => TASK_TOOLS.has(t));
 }
 function hasSearchTools(tools: string[]): boolean {
-  return tools.some((t) => t === "WebSearch" || t === "WebFetch" || t === "ToolSearch");
+  return tools.some(
+    (t) => t === "WebSearch" || t === "WebFetch" || t === "ToolSearch",
+  );
 }
 function hasMcpTools(tools: string[]): boolean {
   return tools.some((t) => t.startsWith("mcp__"));
@@ -75,6 +115,8 @@ function hasMcpTools(tools: string[]): boolean {
 function hasSkillTool(tools: string[]): boolean {
   return tools.some((t) => t === "Skill");
 }
+
+// -------------------- classification --------------------
 
 export interface TurnInput {
   userMessage: string;
@@ -86,8 +128,8 @@ export interface TurnInput {
 function classifyByTools(turn: TurnInput): ActivityCategory | null {
   const { tools, userMessage } = turn;
 
-  if (turn.hasPlanMode) return "planning";
-  if (turn.hasAgentSpawn) return "delegation";
+  if (turn.hasPlanMode) return "plan";
+  if (turn.hasAgentSpawn) return "agents";
 
   const hasEdits = hasEditTools(tools);
   const hasReads = hasReadTools(tools);
@@ -98,18 +140,19 @@ function classifyByTools(turn: TurnInput): ActivityCategory | null {
   const hasSkill = hasSkillTool(tools);
 
   if (hasBash && !hasEdits) {
-    if (TEST_PATTERNS.test(userMessage)) return "testing";
-    if (GIT_PATTERNS.test(userMessage)) return "git";
-    if (INSTALL_PATTERNS.test(userMessage)) return "build/deploy";
+    if (TEST_PATTERNS.test(userMessage)) return "test";
+    if (GIT_PATTERNS.test(userMessage)) return "vcs";
+    if (DEPLOY_PATTERNS.test(userMessage)) return "deploy";
+    if (BUILD_PATTERNS.test(userMessage)) return "build";
   }
 
-  if (hasEdits) return "coding";
-  if (hasBash && hasReads) return "exploration";
-  if (hasBash) return "coding";
-  if (hasSearch || hasMcp) return "exploration";
-  if (hasReads && !hasEdits) return "exploration";
-  if (hasTasks && !hasEdits) return "planning";
-  if (hasSkill) return "general";
+  if (hasEdits) return "code";
+  if (hasBash && hasReads) return "explore";
+  if (hasBash) return "code";
+  if (hasSearch || hasMcp) return "explore";
+  if (hasReads && !hasEdits) return "explore";
+  if (hasTasks && !hasEdits) return "plan";
+  if (hasSkill) return "misc";
 
   return null;
 }
@@ -118,24 +161,25 @@ function refineByKeywords(
   category: ActivityCategory,
   userMessage: string,
 ): ActivityCategory {
-  if (category === "coding") {
-    if (DEBUG_KEYWORDS.test(userMessage)) return "debugging";
-    if (REFACTOR_KEYWORDS.test(userMessage)) return "refactoring";
-    if (FEATURE_KEYWORDS.test(userMessage)) return "feature";
+  if (category === "code") {
+    if (DEBUG_KEYWORDS.test(userMessage)) return "debug";
+    if (REFACTOR_KEYWORDS.test(userMessage)) return "refactor";
+    if (FEATURE_KEYWORDS.test(userMessage)) return "feat";
   }
-  if (category === "exploration") {
-    if (RESEARCH_KEYWORDS.test(userMessage)) return "exploration";
-    if (DEBUG_KEYWORDS.test(userMessage)) return "debugging";
+  if (category === "explore") {
+    if (RESEARCH_KEYWORDS.test(userMessage)) return "explore";
+    if (DEBUG_KEYWORDS.test(userMessage)) return "debug";
   }
   return category;
 }
 
 function classifyNoTools(userMessage: string): ActivityCategory {
-  if (BRAINSTORM_KEYWORDS.test(userMessage)) return "brainstorming";
-  if (RESEARCH_KEYWORDS.test(userMessage)) return "exploration";
-  if (DEBUG_KEYWORDS.test(userMessage)) return "debugging";
-  if (FEATURE_KEYWORDS.test(userMessage)) return "feature";
-  return "conversation";
+  // Brainstorming and conversation both fall under Chatting (no tools used)
+  if (BRAINSTORM_KEYWORDS.test(userMessage)) return "chat";
+  if (RESEARCH_KEYWORDS.test(userMessage)) return "explore";
+  if (DEBUG_KEYWORDS.test(userMessage)) return "debug";
+  if (FEATURE_KEYWORDS.test(userMessage)) return "feat";
+  return "chat";
 }
 
 export function classifyTurn(turn: TurnInput): ActivityCategory {

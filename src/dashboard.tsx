@@ -23,6 +23,7 @@ import { CATEGORY_LABELS } from "./classifier.js";
 import {
   ACCENT,
   ACCENT_SOFT,
+  HIGHLIGHT,
   GOLD,
   DIM_BAR,
   MUTED,
@@ -168,7 +169,7 @@ function Header({
         <Text color={c(MUTED)}> · </Text>
         <Text color={c(ACCENT_SOFT)}>{filterLabel}</Text>
         <Text color={c(MUTED)}> · sort: </Text>
-        <Text color={c(GOLD)}>{SORT_LABELS[sortMode]}</Text>
+        <Text color={c(HIGHLIGHT)}>{SORT_LABELS[sortMode]}</Text>
         <Text color={c(MUTED)}>
           {"  "}
           {matchCount !== null
@@ -178,7 +179,7 @@ function Header({
       </Box>
       {searchMode && (
         <Box>
-          <Text color={c(GOLD)}>/{searchQuery}</Text>
+          <Text color={c(HIGHLIGHT)}>/{searchQuery}</Text>
           <Text color={c(MUTED)}>█</Text>
         </Box>
       )}
@@ -225,10 +226,10 @@ function SessionList({
               <Text bold color={c(ACCENT)}>
                 {glyph}{" "}
               </Text>
-              <Text bold color={selected ? c(GOLD) : c(ACCENT_SOFT)}>
+              <Text bold color={selected ? c(HIGHLIGHT) : c(ACCENT_SOFT)}>
                 {parts.map((p, idx) =>
                   p.match ? (
-                    <Text key={idx} color={c(GOLD)} inverse>
+                    <Text key={idx} color={c(HIGHLIGHT)} inverse>
                       {p.segment}
                     </Text>
                   ) : (
@@ -259,10 +260,10 @@ function SessionList({
             <Text color={c(ACCENT)}>{cursor}</Text>
             <Text color={iconColor}>{icon}</Text>
             <Text> </Text>
-            <Text bold={selected} color={selected ? c(GOLD) : undefined}>
+            <Text bold={selected} color={selected ? c(HIGHLIGHT) : undefined}>
               {nameParts.map((p, idx) =>
                 p.match ? (
-                  <Text key={idx} color={c(GOLD)} inverse>
+                  <Text key={idx} color={c(HIGHLIGHT)} inverse>
                     {p.segment}
                   </Text>
                 ) : (
@@ -553,7 +554,7 @@ function PreviewPane({
             </Text>
             <Text wrap="truncate">
               <Text color={c(MUTED)}>Sessions: </Text>
-              <Text color={c(GOLD)}>{target.project.sessions.length}</Text>
+              <Text color={c(HIGHLIGHT)}>{target.project.sessions.length}</Text>
             </Text>
           </Box>
         </>
@@ -678,7 +679,7 @@ function HelpOverlay({ width, height }: { width: number; height: number }) {
       <Text> </Text>
       {rows.map(([key, desc]) => (
         <Text key={key}>
-          <Text bold color={c(GOLD)}>
+          <Text bold color={c(HIGHLIGHT)}>
             {padRight(key, 18)}
           </Text>
           <Text color={c(MUTED)}>{desc}</Text>
@@ -792,22 +793,8 @@ function App({
     scanAllSessions(filter).then((p) => {
       setRawProjects(p);
 
-      // Auto-collapse if too many projects to show at once
-      if (p.length > 8) {
-        const sorted = sortProjects(p, sortMode);
-        const keepOpen = new Set(
-          sorted.slice(0, 5).map((proj) => proj.originalPath),
-        );
-        const initialCollapsed = new Set<string>();
-        for (const proj of p) {
-          if (!keepOpen.has(proj.originalPath)) {
-            initialCollapsed.add(proj.originalPath);
-          }
-        }
-        setCollapsed(initialCollapsed);
-      } else {
-        setCollapsed(new Set());
-      }
+      // Start with every project collapsed — scan the tree, expand what you want
+      setCollapsed(new Set(p.map((proj) => proj.originalPath)));
 
       setSelectedIndex(-1);
       setScrollOffset(0);

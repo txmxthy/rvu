@@ -9,12 +9,14 @@ const GRADIENT_MID:   [number, number, number] = [139, 91, 245];   // #8B5BF5 vi
 const GRADIENT_END:   [number, number, number] = [245, 91, 140];   // #F55B8C rose
 
 // Brand colors
-export const ACCENT = "#8B5BF5";       // violet — borders, headings
+export const ACCENT = "#8B5BF5";        // violet — borders, headings
 export const ACCENT_SOFT = "#A78BF5";   // lighter violet
-export const GOLD = "#F5D45B";          // cost color
+export const HIGHLIGHT = "#5BE0F5";      // cyan-teal — selection + search matches (harmonizes with violet)
+export const HIGHLIGHT_SOFT = "#A7ECF5"; // faded cyan for subtle emphasis
+export const GOLD = "#F5D45B";          // cost values only (numeric/semantic)
 export const DIM_BAR = "#2A2D3A";       // unfilled bar cells (blue-black, not neutral grey)
 export const MUTED = "#6B7080";         // dim text/labels
-export const SUCCESS = "#7BF5C2";       // mint — for 100% 1-shot, ACTIVE badges
+export const SUCCESS = "#7BF5C2";       // mint — for 100% 1-shot, LIVE badges
 export const WARN = "#F5D45B";          // amber
 export const DANGER = "#F55B8C";        // rose
 
@@ -29,19 +31,19 @@ export const SECTION_COLORS = {
 
 // Per-activity category colors — aurora spectrum, semantic
 export const CATEGORY_COLORS: Record<ActivityCategory, string> = {
-  coding:        "#5BE0F5",  // cyan-teal (hands-on)
-  exploration:   "#5BB3F5",  // sky blue
-  feature:       "#7BF5C2",  // mint
-  refactoring:   "#C5F55B",  // lime
-  testing:       "#F5E05B",  // amber
-  debugging:     "#F5945B",  // coral (warning-ish)
-  delegation:    "#F55B8C",  // rose
-  brainstorming: "#D45BF5",  // magenta
-  planning:      "#8B5BF5",  // violet
-  git:           "#9B9FA3",  // cool grey
-  "build/deploy": "#5BF5A0", // emerald
-  conversation:  "#7A8088",
-  general:       "#5A6068",
+  code:     "#5BE0F5",  // cyan-teal — hands-on making
+  explore:  "#5BB3F5",  // sky blue  — scouting
+  feat:     "#7BF5C2",  // mint      — new growth
+  refactor: "#C5F55B",  // lime      — tidy
+  test:     "#F5E05B",  // amber     — cautious verify
+  debug:    "#F5945B",  // coral     — warning
+  agents:   "#F55B8C",  // rose      — delegation
+  plan:     "#8B5BF5",  // violet    — thinking
+  vcs:      "#9B9FA3",  // cool grey — history
+  build:    "#5BF5A0",  // emerald   — compile
+  deploy:   "#D45BF5",  // magenta   — launch
+  chat:     "#7A8088",  // muted grey — conversation
+  misc:     "#5A6068",  // dark grey
 };
 
 function toHex(r: number, g: number, b: number): string {
