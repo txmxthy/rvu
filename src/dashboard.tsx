@@ -15,7 +15,13 @@ import {
   enrichProject,
   getSessionMetricsCache,
 } from "./enricher.js";
-import { parseTimeRange, getFilterLabel } from "./filter.js";
+import {
+  parseTimeRange,
+  getFilterLabel,
+  PERIOD_CYCLE,
+  defaultPeriodIndex,
+  nextPeriod,
+} from "./filter.js";
 import {
   formatRelativeTime,
   formatDuration,
@@ -134,10 +140,10 @@ function buildRows(projects: Project[], collapsed: Set<string>): Row[] {
   let isFirst = true;
   for (const project of projects) {
     const isCollapsed = collapsed.has(project.originalPath);
-    // gapTop: separate this project block from whatever came before, but
-    // only when an expansion boundary is involved (this project itself is
-    // expanded, or the previous project was expanded with sessions above).
-    const gapTop = !isFirst && (!isCollapsed || prevExpanded);
+    // gapTop: only when the previous project was expanded — separates this
+    // project from the previous project's session list. The expanded project
+    // itself doesn't need a gap above; it sits flush against neighbours.
+    const gapTop = !isFirst && prevExpanded;
     rows.push({
       kind: "project",
       project,
@@ -878,7 +884,8 @@ function HelpOverlay({ width, height }: { width: number; height: number }) {
     ["T", "toggle show empty/ghost sessions"],
     ["M", "load metrics for visible sessions"],
     ["S", "generate summaries (spawns claude -p)"],
-    ["1 / 2 / 3", "today / week / month"],
+    ["1 / 3", "step period shorter / longer (today → 7d → 30d → 3m → 6m → 1y → all)"],
+    ["2", "reset period to 7 days"],
     ["?", "toggle this help"],
     ["q / Ctrl-C", "quit"],
   ];
@@ -968,7 +975,7 @@ function StatusBar({
           <Text bold color={c(ACCENT_SOFT)}>Enter</Text> open{"  "}
           <Text bold color={c(ACCENT_SOFT)}>/</Text> search{"  "}
           <Text bold color={c(ACCENT_SOFT)}>s</Text> sort{"  "}
-          <Text bold color={c(ACCENT_SOFT)}>1</Text>/<Text bold color={c(ACCENT_SOFT)}>2</Text>/<Text bold color={c(ACCENT_SOFT)}>3</Text> day/week/month{"  "}
+          <Text bold color={c(ACCENT_SOFT)}>1</Text>/<Text bold color={c(ACCENT_SOFT)}>3</Text> period{"  "}
           <Text bold color={c(ACCENT_SOFT)}>c</Text> calendar{"  "}
           <Text bold color={c(ACCENT_SOFT)}>S</Text> summarise{"  "}
           <Text bold color={c(ACCENT_SOFT)}>q</Text> quit
@@ -1011,6 +1018,11 @@ function App({
   const [rawProjects, setRawProjects] = useState<Project[]>([]);
   const [filter, setFilter] = useState<FilterOptions>(initialFilter);
   const [sinceLabel, setSinceLabel] = useState(initialSince);
+  const [periodIndex, setPeriodIndex] = useState(() => {
+    // Best-effort: snap to the cycle entry that matches initialSince
+    const i = PERIOD_CYCLE.indexOf(initialSince.toLowerCase().trim());
+    return i >= 0 ? i : defaultPeriodIndex();
+  });
   const [sortMode, setSortMode] = useState<SortMode>(initialSort);
   const [selectedIndex, setSelectedIndex] = useState(-1);
   const [scrollOffset, setScrollOffset] = useState(0);
@@ -1471,9 +1483,29 @@ function App({
       return;
     }
 
-    if (input === "1") { switchFilter("today"); return; }
-    if (input === "2") { switchFilter("week"); return; }
-    if (input === "3") { switchFilter("month"); return; }
+    // 1 = step shorter range, 3 = step longer, 2 = reset to default (7 days)
+    if (input === "1") {
+      const next = nextPeriod(periodIndex, -1);
+      if (next !== periodIndex) {
+        setPeriodIndex(next);
+        switchFilter(PERIOD_CYCLE[next]!);
+      }
+      return;
+    }
+    if (input === "2") {
+      const def = defaultPeriodIndex();
+      setPeriodIndex(def);
+      switchFilter(PERIOD_CYCLE[def]!);
+      return;
+    }
+    if (input === "3") {
+      const next = nextPeriod(periodIndex, 1);
+      if (next !== periodIndex) {
+        setPeriodIndex(next);
+        switchFilter(PERIOD_CYCLE[next]!);
+      }
+      return;
+    }
 
     if (key.return) {
       const row = rows[selectedIndex];
