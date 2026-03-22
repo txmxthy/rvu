@@ -43,6 +43,11 @@ export function formatBytes(bytes: number): string {
   return `${bytes}B`;
 }
 
+// Format integer with thousands grouping (e.g. 12345 -> "12,345")
+export function formatCount(n: number): string {
+  return new Intl.NumberFormat(undefined).format(n);
+}
+
 export function formatRelativeTime(dateStr: string): string {
   const date = new Date(dateStr);
   const now = Date.now();

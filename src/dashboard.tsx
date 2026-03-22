@@ -22,7 +22,9 @@ import {
   formatCost,
   formatTokens,
   formatBytes,
+  formatCount,
   truncate,
+  getCurrencyCode,
 } from "./format.js";
 import type { TitleKind } from "./title.js";
 import { CATEGORY_LABELS } from "./classifier.js";
@@ -164,6 +166,122 @@ function highlightMatches(
     i = idx + needle.length;
   }
   return parts;
+}
+
+// ============================================================================
+// Overview banner — aggregate stats across the visible filter window
+// ============================================================================
+
+interface OverviewStats {
+  totalCost: number;
+  totalCalls: number;
+  totalSessions: number;
+  totalInput: number;
+  totalOutput: number;
+  totalCacheRead: number;
+  totalCacheWrite: number;
+  cacheHitPct: number;
+  coveredSessions: number;
+}
+
+function computeOverview(
+  projects: Project[],
+  metricsMap: Map<string, SessionMetrics>,
+): OverviewStats {
+  let totalCost = 0;
+  let totalCalls = 0;
+  let totalSessions = 0;
+  let totalInput = 0;
+  let totalOutput = 0;
+  let totalCacheRead = 0;
+  let totalCacheWrite = 0;
+  let coveredSessions = 0;
+
+  for (const p of projects) {
+    for (const s of p.sessions) {
+      totalSessions++;
+      const m = metricsMap.get(s.sessionId);
+      if (!m) continue;
+      coveredSessions++;
+      totalCost += m.totalCost;
+      for (const mb of m.models) totalCalls += mb.calls;
+      totalInput += m.totalInputTokens;
+      totalOutput += m.totalOutputTokens;
+      totalCacheRead += m.totalCacheReadTokens;
+      totalCacheWrite += m.totalCacheWriteTokens;
+    }
+  }
+
+  const denom = totalInput + totalCacheRead;
+  const cacheHitPct = denom > 0 ? (totalCacheRead / denom) * 100 : 0;
+
+  return {
+    totalCost,
+    totalCalls,
+    totalSessions,
+    totalInput,
+    totalOutput,
+    totalCacheRead,
+    totalCacheWrite,
+    cacheHitPct,
+    coveredSessions,
+  };
+}
+
+function Overview({
+  stats,
+  isWarming,
+  squareSpinner,
+}: {
+  stats: OverviewStats;
+  isWarming: boolean;
+  squareSpinner: string;
+}) {
+  const fullyLoaded = stats.coveredSessions === stats.totalSessions;
+  const showSpinner = isWarming && !fullyLoaded;
+
+  return (
+    <Box
+      flexDirection="column"
+      paddingX={1}
+      borderStyle="round"
+      borderColor={c(ACCENT_SOFT)}
+    >
+      <Box>
+        {showSpinner ? (
+          <Text bold color={c(MUTED)}>
+            {squareSpinner}
+            <Text> </Text>
+            <Text>computing</Text>
+          </Text>
+        ) : (
+          <Text bold color={c(COST)}>
+            {formatCost(stats.totalCost)}
+            <Text color={c(MUTED)}> {getCurrencyCode()}</Text>
+          </Text>
+        )}
+        <Text color={c(MUTED)}> cost  </Text>
+        <Text bold>{formatCount(stats.totalCalls)}</Text>
+        <Text color={c(MUTED)}> calls  </Text>
+        <Text bold>{formatCount(stats.totalSessions)}</Text>
+        <Text color={c(MUTED)}> sessions  </Text>
+        <Text bold color={c(HIGHLIGHT)}>
+          {stats.cacheHitPct.toFixed(0)}%
+        </Text>
+        <Text color={c(MUTED)}> cache hit</Text>
+        {showSpinner && (
+          <Text color={c(MUTED)}>
+            {"  "}({stats.coveredSessions}/{stats.totalSessions})
+          </Text>
+        )}
+      </Box>
+      <Box>
+        <Text color={c(MUTED)}>
+          {formatTokens(stats.totalInput)} in   {formatTokens(stats.totalOutput)} out   {formatTokens(stats.totalCacheRead)} cached   {formatTokens(stats.totalCacheWrite)} written
+        </Text>
+      </Box>
+    </Box>
+  );
 }
 
 // ============================================================================
@@ -862,6 +980,7 @@ function StatusBar({
           <Text bold color={c(ACCENT_SOFT)}>Enter</Text> open{"  "}
           <Text bold color={c(ACCENT_SOFT)}>/</Text> search{"  "}
           <Text bold color={c(ACCENT_SOFT)}>s</Text> sort{"  "}
+          <Text bold color={c(ACCENT_SOFT)}>1</Text>/<Text bold color={c(ACCENT_SOFT)}>2</Text>/<Text bold color={c(ACCENT_SOFT)}>3</Text> day/week/month{"  "}
           <Text bold color={c(ACCENT_SOFT)}>c</Text> calendar{"  "}
           <Text bold color={c(ACCENT_SOFT)}>S</Text> summarise{"  "}
           <Text bold color={c(ACCENT_SOFT)}>q</Text> quit
@@ -957,9 +1076,15 @@ function App({
       }))
       .filter((p) => p.sessions.length > 0);
 
-    return sortProjects(filtered, sortMode);
-  }, [rawProjects, sortMode, summaryRefresh, showTrivial]);
+    // Pass metricsMap so 'cost' sort actually sees per-session totals.
+    return sortProjects(filtered, sortMode, getSessionMetricsCache());
+  }, [rawProjects, sortMode, summaryRefresh, showTrivial, metricsVersion]);
   const rows = useMemo(() => buildRows(projects, collapsed), [projects, collapsed]);
+
+  const overviewStats = useMemo(
+    () => computeOverview(projects, metricsMap),
+    [projects, metricsMap, metricsVersion],
+  );
 
   const wide = termWidth >= 90;
   const leftWidth = wide ? Math.floor(termWidth * 0.55) : termWidth;
@@ -1405,6 +1530,14 @@ function App({
         summaryProgress={summaryProgress}
         spinner={spinner}
       />
+
+      {!loading && !calendarMode && sessionCount > 0 && (
+        <Overview
+          stats={overviewStats}
+          isWarming={isWarming}
+          squareSpinner={squareSpinner}
+        />
+      )}
 
       {calendarMode ? (
         calendarLoading ? (
