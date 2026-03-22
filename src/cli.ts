@@ -7,6 +7,26 @@ import type { FilterOptions } from "./types.js";
 import type { SortMode } from "./sort.js";
 import { SORT_MODES } from "./sort.js";
 import { summarizeBatch, getSummaryCachePath } from "./summaries.js";
+import { getConfig, saveConfig, configPath } from "./config.js";
+import {
+  detectCurrency,
+  loadCurrencySnapshot,
+  getRate,
+} from "./currency.js";
+import { setCurrencySnapshot } from "./format.js";
+
+// Initialise the currency snapshot before any command runs, allowing
+// per-invocation override via --currency.
+async function initCurrency(override?: string): Promise<void> {
+  if (override) {
+    const code = override.toUpperCase();
+    const rate = (await getRate(code)) ?? 1;
+    setCurrencySnapshot(code, rate);
+    return;
+  }
+  const snap = await loadCurrencySnapshot();
+  setCurrencySnapshot(snap.code, snap.rate);
+}
 
 function buildFilter(opts: {
   since?: string;
@@ -34,7 +54,14 @@ function parseSort(s: string | undefined): SortMode {
 const program = new Command()
   .name("rvu")
   .description("rvu — global TUI session browser for Claude Code")
-  .version("0.1.0");
+  .version("0.1.0")
+  .option("--currency <code>", "Override active currency (ISO 4217, e.g. GBP)");
+
+// Load currency exactly once, before any command runs
+program.hook("preAction", async (thisCommand) => {
+  const opts = thisCommand.opts() as { currency?: string };
+  await initCurrency(opts.currency);
+});
 
 // Default: TUI
 program
@@ -191,6 +218,63 @@ program
 
     const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
     console.log(chalk.dim(`\nDone in ${elapsed}s`));
+  });
+
+// Currency subcommand: get / set / reset persistent currency override
+program
+  .command("currency [code]")
+  .description(
+    "Show or set the display currency (ISO 4217). Auto-detects from $LANG / locale by default.",
+  )
+  .option("--reset", "Clear override and revert to auto-detection")
+  .action(async (code: string | undefined, opts: { reset?: boolean }) => {
+    const cfg = await getConfig();
+    const detected = detectCurrency();
+
+    if (opts.reset) {
+      await saveConfig({ currency: null });
+      console.log(
+        chalk.dim(`Cleared override. Auto-detected: `) + chalk.bold(detected),
+      );
+      return;
+    }
+
+    if (code) {
+      const upper = code.toUpperCase();
+      const rate = await getRate(upper);
+      if (rate === null) {
+        console.error(
+          chalk.red(`Unable to fetch rate for ${upper}. `) +
+            chalk.dim(
+              `Check it's a valid ISO 4217 code (https://en.wikipedia.org/wiki/ISO_4217).`,
+            ),
+        );
+        process.exit(1);
+      }
+      await saveConfig({ currency: upper });
+      console.log(
+        chalk.dim(`Currency set to `) +
+          chalk.bold(upper) +
+          chalk.dim(` (1 USD = ${rate.toFixed(4)} ${upper})`),
+      );
+      console.log(chalk.dim(`Config: ${configPath()}`));
+      return;
+    }
+
+    // Show current
+    const active = cfg.currency || detected;
+    const source = cfg.currency ? "override" : "auto-detected from locale";
+    console.log(
+      chalk.bold(active) +
+        chalk.dim(` (${source})`),
+    );
+    if (active !== "USD") {
+      const rate = await getRate(active);
+      if (rate !== null) {
+        console.log(chalk.dim(`1 USD = ${rate.toFixed(4)} ${active}`));
+      }
+    }
+    console.log(chalk.dim(`Config: ${configPath()}`));
   });
 
 program.parse();

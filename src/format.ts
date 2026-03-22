@@ -1,8 +1,34 @@
+// Active currency snapshot — set once at startup via setCurrencySnapshot.
+// formatCost is sync because it's used in render paths; conversion stays
+// fixed for the lifetime of the process.
+let currencyCode = "USD";
+let usdRate = 1;
+
+export function setCurrencySnapshot(code: string, rate: number): void {
+  currencyCode = code;
+  usdRate = rate;
+}
+
+export function getCurrencyCode(): string {
+  return currencyCode;
+}
+
 export function formatCost(cost: number | null): string {
   if (cost === null) return "—";
-  if (cost >= 1) return `$${cost.toFixed(2)}`;
-  if (cost >= 0.01) return `$${cost.toFixed(3)}`;
-  return `$${cost.toFixed(4)}`;
+  const amount = cost * usdRate;
+  // Pick decimal places based on magnitude (in the converted currency)
+  const minFrac = amount >= 1 ? 2 : 3;
+  const maxFrac = amount >= 1 ? 2 : 4;
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency: currencyCode,
+      minimumFractionDigits: minFrac,
+      maximumFractionDigits: maxFrac,
+    }).format(amount);
+  } catch {
+    return `${amount.toFixed(maxFrac)} ${currencyCode}`;
+  }
 }
 
 export function formatTokens(tokens: number): string {

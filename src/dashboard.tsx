@@ -266,7 +266,6 @@ function SessionList({
         if (row.kind === "project") {
           const glyph = row.collapsed ? "▸" : "▾";
           const cursor = selected ? "❯ " : "  ";
-          const cursorColor = c(ACCENT);
           const parts = highlightMatches(row.project.name, searchQuery);
 
           // Sum cost across cached session metrics for this project
@@ -280,97 +279,96 @@ function SessionList({
             }
           }
           const showCost = coveredSessions > 0 && projectCost > 0;
+          const costText = showCost ? formatCost(projectCost) : "";
 
           return (
-            <Text key={`p-${row.project.originalPath}`} wrap="truncate">
-              <Text color={cursorColor}>{cursor}</Text>
-              <Text bold color={c(ACCENT)}>
-                {glyph}{" "}
-              </Text>
-              <Text bold color={selected ? c(HIGHLIGHT) : c(ACCENT_SOFT)}>
-                {parts.map((p, idx) =>
-                  p.match ? (
-                    <Text key={idx} color={c(HIGHLIGHT)} inverse>
-                      {p.segment}
-                    </Text>
-                  ) : (
-                    <Text key={idx}>{p.segment}</Text>
-                  ),
-                )}
-              </Text>
-              <Text color={c(MUTED)}> ({row.project.sessions.length})</Text>
-              {showCost && (
-                <Text color={c(COST)}>
-                  {"  "}
-                  {formatCost(projectCost)}
+            <Box key={`p-${row.project.originalPath}`} width={width}>
+              <Box flexGrow={1} flexShrink={1} minWidth={0}>
+                <Text wrap="truncate-end">
+                  <Text color={c(ACCENT)}>{cursor}</Text>
+                  <Text bold color={c(ACCENT)}>
+                    {glyph}{" "}
+                  </Text>
+                  <Text bold color={selected ? c(HIGHLIGHT) : c(ACCENT_SOFT)}>
+                    {parts.map((p, idx) =>
+                      p.match ? (
+                        <Text key={idx} color={c(HIGHLIGHT)} inverse>
+                          {p.segment}
+                        </Text>
+                      ) : (
+                        <Text key={idx}>{p.segment}</Text>
+                      ),
+                    )}
+                  </Text>
+                  <Text color={c(MUTED)}> ({row.project.sessions.length})</Text>
                 </Text>
+              </Box>
+              {costText && (
+                <Box flexShrink={0} marginRight={1}>
+                  <Text color={c(COST)}>{costText}</Text>
+                </Box>
               )}
-            </Text>
+            </Box>
           );
         }
 
-        // Session row
+        // Session row — fixed-width meta column on the right; title shrinks to fit
         const { glyph, color: iconColor } = iconForKind(row.session.titleKind);
         const cursor = selected ? "  ❯ " : "    ";
         const titleText = row.session.title || row.session.sessionId.slice(0, 8);
         const metrics = metricsMap.get(row.session.sessionId);
+        const nameParts = highlightMatches(titleText, searchQuery);
 
-        // Reserve space for: cursor(4) + icon(2) + meta-tail(~26) + breathing room
-        const titleMax = Math.max(10, maxWidth - 32);
-        const nameParts = highlightMatches(
-          truncate(titleText, titleMax),
-          searchQuery,
-        );
+        // Build right-side meta: time · branch (always shown when present)
+        const branch = row.session.gitBranch
+          ? truncate(row.session.gitBranch, 12)
+          : "";
+        const time = formatRelativeTime(row.session.modified);
+        const metaText = branch ? `${time} · ${branch}` : time;
 
         return (
-          <Text key={row.session.sessionId} wrap="truncate">
-            <Text color={c(ACCENT)}>{cursor}</Text>
-            <Text color={c(iconColor)}>{glyph}</Text>
-            <Text> </Text>
-            <Text bold={selected} color={selected ? c(HIGHLIGHT) : undefined}>
-              {nameParts.map((p, idx) =>
-                p.match ? (
-                  <Text key={idx} color={c(HIGHLIGHT)} inverse>
-                    {p.segment}
-                  </Text>
-                ) : (
-                  <Text key={idx}>{p.segment}</Text>
-                ),
-              )}
-            </Text>
-            {row.session.titleSubtitle && (
-              <Text color={c(MUTED)} dimColor>
-                {"  "}
-                {truncate(row.session.titleSubtitle, 36)}
+          <Box key={row.session.sessionId} width={width}>
+            {/* Title side — flex grow + shrink, truncates with ellipsis */}
+            <Box flexGrow={1} flexShrink={1} minWidth={0}>
+              <Text wrap="truncate-end">
+                <Text color={c(ACCENT)}>{cursor}</Text>
+                <Text color={c(iconColor)}>{glyph}</Text>
+                <Text> </Text>
+                <Text bold={selected} color={selected ? c(HIGHLIGHT) : undefined}>
+                  {nameParts.map((p, idx) =>
+                    p.match ? (
+                      <Text key={idx} color={c(HIGHLIGHT)} inverse>
+                        {p.segment}
+                      </Text>
+                    ) : (
+                      <Text key={idx}>{p.segment}</Text>
+                    ),
+                  )}
+                </Text>
               </Text>
-            )}
-            <Text color={c(MUTED)}>
-              {"  "}
-              {formatRelativeTime(row.session.modified)}
-              {metrics && metrics.turns > 0
-                ? ` · ${metrics.turns}t`
-                : ""}
-              {row.session.fileSize > 0
-                ? ` · ${formatBytes(row.session.fileSize)}`
-                : ""}
-              {row.session.gitBranch
-                ? ` · ${truncate(row.session.gitBranch, 12)}`
-                : ""}
-            </Text>
-            {metrics && metrics.activities.length > 1 && (
-              <>
-                <Text color={c(MUTED)}>{"  "}</Text>
-                {metrics.activities.slice(0, 3).map((a, idx) => (
-                  <Text key={idx} color={c(CATEGORY_COLORS[a.category])}>
-                    ●
-                  </Text>
-                ))}
-              </>
-            )}
-            {row.session.isActive && (
-              <Text color={c(SUCCESS)}> · LIVE</Text>
-            )}
-          </Text>
+            </Box>
+
+            {/* Right meta column — fixed, never shrinks */}
+            <Box flexShrink={0} marginRight={1}>
+              <Text color={c(MUTED)}>
+                {"  "}
+                {metaText}
+              </Text>
+              {metrics && metrics.activities.length > 0 && (
+                <>
+                  <Text>{" "}</Text>
+                  {metrics.activities.slice(0, 3).map((a, idx) => (
+                    <Text key={idx} color={c(CATEGORY_COLORS[a.category])}>
+                      ●
+                    </Text>
+                  ))}
+                </>
+              )}
+              {row.session.isActive && (
+                <Text color={c(SUCCESS)}> LIVE</Text>
+              )}
+            </Box>
+          </Box>
         );
       })}
     </Box>
@@ -956,8 +954,47 @@ function App({
       setScrollOffset(0);
       setMetrics(null);
       setLoading(false);
+
+      // Auto-warm metrics in the background so project cost totals + activity
+      // pips appear without the user pressing M. Concurrency-capped, fire-and-forget.
+      void warmMetricsInBackground(p);
     });
   }, [filter]);
+
+  // Background metrics warmer — caps both per-project and global concurrency.
+  // Bumps metricsVersion in batches so the UI refreshes progressively without
+  // re-rendering on every single completion.
+  const warmMetricsInBackground = useCallback(
+    async (projects: Project[]) => {
+      const allSessions = projects.flatMap((p) => p.sessions);
+      const queue = [...allSessions];
+      const CONCURRENCY = 2;
+      let processed = 0;
+
+      async function worker() {
+        while (queue.length > 0) {
+          const s = queue.shift();
+          if (!s) break;
+          try {
+            await enrichSession(s);
+          } catch {
+            // skip
+          }
+          processed++;
+          // Bump version every 5 sessions so the UI updates progressively
+          if (processed % 5 === 0) setMetricsVersion((v) => v + 1);
+        }
+      }
+
+      const workers = Array.from(
+        { length: Math.min(CONCURRENCY, queue.length) },
+        () => worker(),
+      );
+      await Promise.all(workers);
+      setMetricsVersion((v) => v + 1);
+    },
+    [],
+  );
 
   // Auto-select first row
   useEffect(() => {
