@@ -623,70 +623,77 @@ function PreviewPane({
     >
       {target.kind === "session" ? (
         <>
-          <Text bold color={c(ACCENT_SOFT)} wrap="truncate">
-            {truncate(target.session.title || "Unnamed", maxW)}
-          </Text>
+          <Box>
+            <Text bold color={c(ACCENT_SOFT)} wrap="truncate">
+              {truncate(target.session.title || "Unnamed", maxW)}
+            </Text>
+          </Box>
           <Box marginTop={1} flexDirection="column">
-            <Text wrap="truncate">
+            <Box>
               <Text color={c(MUTED)}>Branch:   </Text>
               <Text color={c(SUCCESS)}>{target.session.gitBranch || "—"}</Text>
-            </Text>
-            <Text wrap="truncate">
+            </Box>
+            <Box>
               <Text color={c(MUTED)}>Dir:      </Text>
               <Text>{truncate(target.session.projectPath, maxW - 10)}</Text>
-            </Text>
-            <Text wrap="truncate">
+            </Box>
+            <Box>
               <Text color={c(MUTED)}>Duration: </Text>
               <Text>
                 {formatDuration(target.session.created, target.session.modified)}
               </Text>
               <Text color={c(MUTED)}>   Modified: </Text>
               <Text>{formatRelativeTime(target.session.modified)}</Text>
-            </Text>
+            </Box>
           </Box>
         </>
       ) : (
         <>
-          <Text bold color={c(ACCENT_SOFT)} wrap="truncate">
-            {target.project.name}/
-          </Text>
+          <Box>
+            <Text bold color={c(ACCENT_SOFT)} wrap="truncate">
+              {target.project.name}/
+            </Text>
+          </Box>
           <Box marginTop={1} flexDirection="column">
-            <Text wrap="truncate">
+            <Box>
               <Text color={c(MUTED)}>Path:     </Text>
               <Text>{truncate(target.project.originalPath, maxW - 10)}</Text>
-            </Text>
-            <Text wrap="truncate">
+            </Box>
+            <Box>
               <Text color={c(MUTED)}>Sessions: </Text>
-              <Text color={c(HIGHLIGHT)}>{target.project.sessions.length}</Text>
-            </Text>
+              <Text color={c(HIGHLIGHT)}>
+                {String(target.project.sessions.length)}
+              </Text>
+            </Box>
           </Box>
         </>
       )}
 
       {metrics && (
         <Box flexDirection="column">
-          <Text wrap="truncate">
+          <Box>
             <Text color={c(MUTED)}>Turns:    </Text>
-            <Text>{metrics.turns}</Text>
+            <Text>{String(metrics.turns)}</Text>
             <Text color={c(MUTED)}>   Cost: </Text>
             <Text color={c(GOLD)}>{formatCost(metrics.totalCost)}</Text>
             <Text color={c(MUTED)}>   Cache: </Text>
             <Text color={c(SECTION_COLORS.coreTools)}>
               {metrics.cacheHitPct.toFixed(0)}%
             </Text>
-          </Text>
-          <Text wrap="truncate">
+          </Box>
+          <Box>
             <Text color={c(MUTED)}>Tokens:   </Text>
             <Text>{formatTokens(metrics.totalInputTokens)} in / </Text>
             <Text>{formatTokens(metrics.totalOutputTokens)} out / </Text>
             <Text color={c(MUTED)}>
               {formatTokens(metrics.totalCacheReadTokens)} cached
             </Text>
-          </Text>
+          </Box>
           {metrics.slug && (
-            <Text wrap="truncate" color={c(MUTED)}>
-              Slug:     {metrics.slug}
-            </Text>
+            <Box>
+              <Text color={c(MUTED)}>Slug:     </Text>
+              <Text color={c(MUTED)}>{metrics.slug}</Text>
+            </Box>
           )}
         </Box>
       )}
