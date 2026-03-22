@@ -117,19 +117,41 @@ function useSquareSpinner(active: boolean) {
 // ============================================================================
 
 type Row =
-  | { kind: "project"; project: Project; collapsed: boolean }
+  | {
+      kind: "project";
+      project: Project;
+      collapsed: boolean;
+      // visual gap above this project row (only when an expanded boundary)
+      gapTop: boolean;
+      // visual gap below this project row (header → its first session)
+      gapBottom: boolean;
+    }
   | { kind: "session"; session: Session; project: Project };
 
 function buildRows(projects: Project[], collapsed: Set<string>): Row[] {
   const rows: Row[] = [];
+  let prevExpanded = false;
+  let isFirst = true;
   for (const project of projects) {
     const isCollapsed = collapsed.has(project.originalPath);
-    rows.push({ kind: "project", project, collapsed: isCollapsed });
+    // gapTop: separate this project block from whatever came before, but
+    // only when an expansion boundary is involved (this project itself is
+    // expanded, or the previous project was expanded with sessions above).
+    const gapTop = !isFirst && (!isCollapsed || prevExpanded);
+    rows.push({
+      kind: "project",
+      project,
+      collapsed: isCollapsed,
+      gapTop,
+      gapBottom: !isCollapsed,
+    });
     if (!isCollapsed) {
       for (const session of project.sessions) {
         rows.push({ kind: "session", session, project });
       }
     }
+    prevExpanded = !isCollapsed;
+    isFirst = false;
   }
   return rows;
 }
@@ -375,8 +397,6 @@ function SessionList({
           const glyph = row.collapsed ? "▸" : "▾";
           const cursor = selected ? "❯ " : "  ";
           const parts = highlightMatches(row.project.name, searchQuery);
-          // Visual gap above every project except the very first row in the list
-          const isFirstProject = actualIndex === 0;
 
           // Sum cost across cached session metrics for this project.
           // Show progressively as metrics land — no spinner.
@@ -392,8 +412,8 @@ function SessionList({
             <Box
               key={`p-${row.project.originalPath}`}
               width={width}
-              marginTop={isFirstProject ? 0 : 1}
-              marginBottom={!row.collapsed ? 1 : 0}
+              marginTop={row.gapTop ? 1 : 0}
+              marginBottom={row.gapBottom ? 1 : 0}
             >
               <Box flexGrow={1} flexShrink={1} minWidth={0}>
                 <Text wrap="truncate-end">
