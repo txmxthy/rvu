@@ -1,4 +1,5 @@
 import type { ActivityCategory } from "./classifier.js";
+import type { TitleKind } from "./title.js";
 
 export interface SessionIndexEntry {
   sessionId: string;
@@ -24,6 +25,7 @@ export interface Session {
   sessionId: string;
   fullPath: string;
   fileMtime: number;
+  fileSize: number;
   firstPrompt: string;
   summary: string;
   messageCount: number;
@@ -34,6 +36,10 @@ export interface Session {
   isSidechain: boolean;
   projectName: string;
   isActive: boolean;
+  // Derived display title (computed by scanner via extractTitle())
+  title: string;
+  titleKind: TitleKind;
+  titleSubtitle?: string;
 }
 
 export interface Project {

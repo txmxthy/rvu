@@ -11,6 +11,12 @@ export function formatTokens(tokens: number): string {
   return `${tokens}`;
 }
 
+export function formatBytes(bytes: number): string {
+  if (bytes >= 1_000_000) return `${(bytes / 1_000_000).toFixed(1)}MB`;
+  if (bytes >= 1_000) return `${(bytes / 1_000).toFixed(0)}KB`;
+  return `${bytes}B`;
+}
+
 export function formatRelativeTime(dateStr: string): string {
   const date = new Date(dateStr);
   const now = Date.now();

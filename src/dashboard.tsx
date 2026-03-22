@@ -10,16 +10,23 @@ import type {
   ToolCount,
 } from "./types.js";
 import { scanAllSessions, totalSessionCount } from "./scanner.js";
-import { enrichSession, enrichProject } from "./enricher.js";
+import {
+  enrichSession,
+  enrichProject,
+  getSessionMetricsCache,
+} from "./enricher.js";
 import { parseTimeRange, getFilterLabel } from "./filter.js";
 import {
   formatRelativeTime,
   formatDuration,
   formatCost,
   formatTokens,
+  formatBytes,
   truncate,
 } from "./format.js";
+import type { TitleKind } from "./title.js";
 import { CATEGORY_LABELS } from "./classifier.js";
+import type { ActivityCategory } from "./classifier.js";
 import {
   ACCENT,
   ACCENT_SOFT,
@@ -37,6 +44,7 @@ import {
 import { sortProjects, nextSortMode, SORT_LABELS } from "./sort.js";
 import type { SortMode } from "./sort.js";
 import { resumeSession } from "./resume.js";
+import { summarizeBatch } from "./summaries.js";
 
 // ============================================================================
 // Hooks
@@ -65,6 +73,29 @@ function useTerminalSize() {
 }
 
 const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+
+type ActivityFilter = ActivityCategory | "all";
+
+const ACTIVITY_FILTER_ORDER: ActivityFilter[] = [
+  "all",
+  "code",
+  "debug",
+  "feat",
+  "refactor",
+  "test",
+  "explore",
+  "plan",
+  "agents",
+  "vcs",
+  "build",
+  "deploy",
+  "chat",
+];
+
+function nextActivityFilter(current: ActivityFilter): ActivityFilter {
+  const idx = ACTIVITY_FILTER_ORDER.indexOf(current);
+  return ACTIVITY_FILTER_ORDER[(idx + 1) % ACTIVITY_FILTER_ORDER.length]!;
+}
 
 function useSpinner(active: boolean) {
   const [frame, setFrame] = useState(0);
@@ -142,17 +173,25 @@ function highlightMatches(
 function Header({
   filterLabel,
   sortMode,
+  activityFilter,
   sessionCount,
   matchCount,
   searchMode,
   searchQuery,
+  batchLoading,
+  summaryProgress,
+  spinner,
 }: {
   filterLabel: string;
   sortMode: SortMode;
+  activityFilter: ActivityFilter;
   sessionCount: number;
   matchCount: number | null;
   searchMode: boolean;
   searchQuery: string;
+  batchLoading: boolean;
+  summaryProgress: { done: number; total: number } | null;
+  spinner: string;
 }) {
   return (
     <Box
@@ -170,6 +209,14 @@ function Header({
         <Text color={c(ACCENT_SOFT)}>{filterLabel}</Text>
         <Text color={c(MUTED)}> · sort: </Text>
         <Text color={c(HIGHLIGHT)}>{SORT_LABELS[sortMode]}</Text>
+        {activityFilter !== "all" && (
+          <>
+            <Text color={c(MUTED)}> · </Text>
+            <Text color={c(CATEGORY_COLORS[activityFilter])}>
+              [{CATEGORY_LABELS[activityFilter].toLowerCase()}]
+            </Text>
+          </>
+        )}
         <Text color={c(MUTED)}>
           {"  "}
           {matchCount !== null
@@ -177,12 +224,22 @@ function Header({
             : `${sessionCount} sessions`}
         </Text>
       </Box>
-      {searchMode && (
-        <Box>
-          <Text color={c(HIGHLIGHT)}>/{searchQuery}</Text>
-          <Text color={c(MUTED)}>█</Text>
-        </Box>
-      )}
+      <Box>
+        {batchLoading && (
+          <Text color={c(ACCENT)}>{spinner} metrics </Text>
+        )}
+        {summaryProgress && (
+          <Text color={c(ACCENT)}>
+            {spinner} summarising {summaryProgress.done}/{summaryProgress.total}{" "}
+          </Text>
+        )}
+        {searchMode && (
+          <>
+            <Text color={c(HIGHLIGHT)}>/{searchQuery}</Text>
+            <Text color={c(MUTED)}>█</Text>
+          </>
+        )}
+      </Box>
     </Box>
   );
 }
@@ -191,6 +248,20 @@ function Header({
 // Session list
 // ============================================================================
 
+// Tiny glyph + colour per title kind, shown in place of the generic ●/★ icon.
+function iconForKind(kind: TitleKind): { glyph: string; color: string } {
+  switch (kind) {
+    case "summary":       return { glyph: "★", color: HIGHLIGHT };
+    case "user":          return { glyph: "✎", color: HIGHLIGHT };
+    case "slash-command": return { glyph: "❯", color: ACCENT_SOFT };
+    case "doc":           return { glyph: "¶", color: SECTION_COLORS.coreTools };
+    case "commit":        return { glyph: "◆", color: SECTION_COLORS.shellCommands };
+    case "paste":         return { glyph: "{", color: SECTION_COLORS.mcpServers };
+    case "prose":         return { glyph: "●", color: MUTED };
+    case "empty":         return { glyph: "○", color: MUTED };
+  }
+}
+
 function SessionList({
   rows,
   selectedIndex,
@@ -198,6 +269,7 @@ function SessionList({
   width,
   scrollOffset,
   searchQuery,
+  metricsMap,
 }: {
   rows: Row[];
   selectedIndex: number;
@@ -205,6 +277,7 @@ function SessionList({
   width: number;
   scrollOffset: number;
   searchQuery: string;
+  metricsMap: Map<string, SessionMetrics>;
 }) {
   const visibleRows = rows.slice(scrollOffset, scrollOffset + height);
   const maxWidth = width - 4;
@@ -243,22 +316,23 @@ function SessionList({
         }
 
         // Session row
-        const displayText =
-          row.session.summary ||
-          row.session.firstPrompt ||
-          row.session.sessionId.slice(0, 8);
-        const icon = row.session.summary ? "★" : "●";
-        const iconColor = row.session.summary ? c(GOLD) : c(MUTED);
+        const { glyph, color: iconColor } = iconForKind(row.session.titleKind);
         const cursor = selected ? "  ❯ " : "    ";
+        const titleText = row.session.title || row.session.sessionId.slice(0, 8);
+        const metrics = metricsMap.get(row.session.sessionId);
+        const primaryActivity = metrics?.activities[0];
+
+        // Reserve space for: cursor(4) + icon(2) + meta-tail(~34) + breathing room
+        const titleMax = Math.max(10, maxWidth - 40);
         const nameParts = highlightMatches(
-          truncate(displayText, Math.max(10, maxWidth - 32)),
+          truncate(titleText, titleMax),
           searchQuery,
         );
 
         return (
           <Text key={row.session.sessionId} wrap="truncate">
             <Text color={c(ACCENT)}>{cursor}</Text>
-            <Text color={iconColor}>{icon}</Text>
+            <Text color={c(iconColor)}>{glyph}</Text>
             <Text> </Text>
             <Text bold={selected} color={selected ? c(HIGHLIGHT) : undefined}>
               {nameParts.map((p, idx) =>
@@ -271,16 +345,43 @@ function SessionList({
                 ),
               )}
             </Text>
+            {row.session.titleSubtitle && (
+              <Text color={c(MUTED)} dimColor>
+                {"  "}
+                {truncate(row.session.titleSubtitle, 36)}
+              </Text>
+            )}
+            {primaryActivity && (
+              <>
+                <Text color={c(MUTED)}>{"  "}</Text>
+                <Text color={c(CATEGORY_COLORS[primaryActivity.category])}>
+                  [{CATEGORY_LABELS[primaryActivity.category].toLowerCase()}]
+                </Text>
+              </>
+            )}
             <Text color={c(MUTED)}>
               {"  "}
               {formatRelativeTime(row.session.modified)}
-              {row.session.messageCount > 0
-                ? ` · ${row.session.messageCount}m`
+              {metrics && metrics.turns > 0
+                ? ` · ${metrics.turns}t`
+                : ""}
+              {row.session.fileSize > 0
+                ? ` · ${formatBytes(row.session.fileSize)}`
                 : ""}
               {row.session.gitBranch
-                ? ` · ${truncate(row.session.gitBranch, 14)}`
+                ? ` · ${truncate(row.session.gitBranch, 12)}`
                 : ""}
             </Text>
+            {metrics && metrics.activities.length > 1 && (
+              <>
+                <Text color={c(MUTED)}>{"  "}</Text>
+                {metrics.activities.slice(0, 3).map((a, idx) => (
+                  <Text key={idx} color={c(CATEGORY_COLORS[a.category])}>
+                    ●
+                  </Text>
+                ))}
+              </>
+            )}
             {row.session.isActive && (
               <Text color={c(SUCCESS)}> · LIVE</Text>
             )}
@@ -516,12 +617,7 @@ function PreviewPane({
       {target.kind === "session" ? (
         <>
           <Text bold color={c(ACCENT_SOFT)} wrap="truncate">
-            {truncate(
-              target.session.summary ||
-                target.session.firstPrompt ||
-                "Unnamed",
-              maxW,
-            )}
+            {truncate(target.session.title || "Unnamed", maxW)}
           </Text>
           <Box marginTop={1} flexDirection="column">
             <Text wrap="truncate">
@@ -647,21 +743,39 @@ function PreviewPane({
 // ============================================================================
 
 function HelpOverlay({ width, height }: { width: number; height: number }) {
-  const rows: [string, string][] = [
+  const keybinds: [string, string][] = [
     ["j / ↓", "move down"],
     ["k / ↑", "move up"],
-    ["g / G", "top / bottom"],
+    ["gg / G", "top / bottom"],
     ["Enter", "resume session / toggle project"],
     ["Space / h / l", "collapse / expand project"],
-    ["zc / zo", "collapse all / expand all"],
+    ["zc / zo / za", "collapse all / expand all / toggle"],
     ["/", "search (esc to clear)"],
     ["s", "cycle sort: recent → count → cost → a–z"],
+    ["f", "cycle activity filter (all / code / debug / …)"],
+    ["T", "toggle show empty/ghost sessions"],
+    ["M", "load metrics for visible sessions"],
+    ["S", "generate summaries (spawns claude -p)"],
     ["1 / 2 / 3", "today / week / month"],
     ["?", "toggle this help"],
     ["q / Ctrl-C", "quit"],
   ];
-  const w = Math.min(60, Math.max(40, width - 10));
-  const h = Math.min(rows.length + 6, height - 4);
+
+  const icons: [string, string, string][] = [
+    ["★", HIGHLIGHT, "Claude-generated or LLM summary available"],
+    ["✎", HIGHLIGHT, "Local summary (rvu summarize)"],
+    ["❯", ACCENT_SOFT, "Slash-command session"],
+    ["¶", SECTION_COLORS.coreTools, "Document paste (markdown heading)"],
+    ["◆", SECTION_COLORS.shellCommands, "Commit-hash paste"],
+    ["{", SECTION_COLORS.mcpServers, "Code-block paste"],
+    ["●", MUTED, "Plain-prose first message"],
+    ["○", MUTED, "Empty session (no usable prompt)"],
+    ["▸ / ▾", ACCENT, "Project collapsed / expanded"],
+    ["LIVE", SUCCESS, "Session active in the last 60s"],
+  ];
+
+  const w = Math.min(72, Math.max(50, width - 8));
+  const h = Math.min(keybinds.length + icons.length + 10, height - 2);
 
   return (
     <Box
@@ -677,11 +791,22 @@ function HelpOverlay({ width, height }: { width: number; height: number }) {
         ◉ rvu · keybindings
       </Text>
       <Text> </Text>
-      {rows.map(([key, desc]) => (
+      {keybinds.map(([key, desc]) => (
         <Text key={key}>
           <Text bold color={c(HIGHLIGHT)}>
-            {padRight(key, 18)}
+            {padRight(key, 16)}
           </Text>
+          <Text color={c(MUTED)}>{desc}</Text>
+        </Text>
+      ))}
+      <Text> </Text>
+      <Text bold color={c(ACCENT_SOFT)}>
+        icons
+      </Text>
+      <Text> </Text>
+      {icons.map(([glyph, colour, desc]) => (
+        <Text key={`${glyph}-${desc}`}>
+          <Text color={c(colour)}>{padRight(glyph, 8)}</Text>
           <Text color={c(MUTED)}>{desc}</Text>
         </Text>
       ))}
@@ -721,6 +846,8 @@ function StatusBar({
           <Text bold color={c(ACCENT_SOFT)}>Enter</Text> open{"  "}
           <Text bold color={c(ACCENT_SOFT)}>/</Text> search{"  "}
           <Text bold color={c(ACCENT_SOFT)}>s</Text> sort{"  "}
+          <Text bold color={c(ACCENT_SOFT)}>f</Text> activity{"  "}
+          <Text bold color={c(ACCENT_SOFT)}>S</Text> summarise{"  "}
           <Text bold color={c(ACCENT_SOFT)}>q</Text> quit
         </Text>
       </Box>
@@ -767,6 +894,15 @@ function App({
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [metrics, setMetrics] = useState<SessionMetrics | null>(null);
   const [metricsLoading, setMetricsLoading] = useState(false);
+  const [metricsVersion, setMetricsVersion] = useState(0); // bumps on cache update
+  const [batchLoading, setBatchLoading] = useState(false);
+  const [summaryProgress, setSummaryProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
+  const [summaryRefresh, setSummaryRefresh] = useState(0);
+  const [activityFilter, setActivityFilter] = useState<ActivityFilter>("all");
+  const [showTrivial, setShowTrivial] = useState(false);
   const [searchMode, setSearchMode] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
@@ -774,10 +910,52 @@ function App({
   const [pendingG, setPendingG] = useState(false);
   const [pendingZ, setPendingZ] = useState(false);
 
-  const projects = useMemo(
-    () => sortProjects(rawProjects, sortMode),
-    [rawProjects, sortMode],
-  );
+  const metricsMap = useMemo(() => {
+    void metricsVersion; // re-run on version bump
+    return getSessionMetricsCache();
+  }, [metricsVersion]);
+
+  const projects = useMemo(() => {
+    void summaryRefresh; // re-derive rows on summary updates
+    void metricsVersion; // re-derive on metrics cache update
+
+    const cache = getSessionMetricsCache();
+
+    // Filter sessions by trivial / activity, then drop empty projects
+    const filtered = rawProjects
+      .map((p) => ({
+        ...p,
+        sessions: p.sessions.filter((s) => {
+          // Hide trivial (empty/ghost) sessions unless user toggles
+          if (!showTrivial) {
+            if (
+              s.titleKind === "empty" &&
+              s.fileSize < 2000 &&
+              (s.messageCount ?? 0) === 0
+            ) {
+              return false;
+            }
+          }
+          if (activityFilter !== "all") {
+            const m = cache.get(s.sessionId);
+            // Unknown metrics → keep visible so the user sees them while loading
+            if (!m || m.activities.length === 0) return true;
+            if (m.activities[0]!.category !== activityFilter) return false;
+          }
+          return true;
+        }),
+      }))
+      .filter((p) => p.sessions.length > 0);
+
+    return sortProjects(filtered, sortMode);
+  }, [
+    rawProjects,
+    sortMode,
+    summaryRefresh,
+    metricsVersion,
+    activityFilter,
+    showTrivial,
+  ]);
   const rows = useMemo(() => buildRows(projects, collapsed), [projects, collapsed]);
 
   const wide = termWidth >= 90;
@@ -835,12 +1013,65 @@ function App({
       if (!cancelled) {
         setMetrics(data);
         setMetricsLoading(false);
+        setMetricsVersion((v) => v + 1);
       }
     });
     return () => {
       cancelled = true;
     };
   }, [selectedIndex, rows]);
+
+  // Batch summarize: spawn claude -p to generate summaries for visible sessions.
+  // Progress counter updates the header; titles refresh once each summary lands.
+  const batchSummarize = useCallback(async () => {
+    const visibleSessions = rows
+      .filter((r): r is Extract<Row, { kind: "session" }> => r.kind === "session")
+      .slice(0, 20) // small cap — real usage via `rvu summarize` CLI
+      .map((r) => ({
+        sessionId: r.session.sessionId,
+        fullPath: r.session.fullPath,
+      }));
+
+    setSummaryProgress({ done: 0, total: visibleSessions.length });
+
+    await summarizeBatch(visibleSessions, {
+      concurrency: 3,
+      onProgress: (done, total, sessionId, result) => {
+        setSummaryProgress({ done, total });
+        if (typeof result === "string" && result) {
+          // Mutate in-place; dashboard rows read from rawProjects, bump version
+          const s = rawProjects
+            .flatMap((p) => p.sessions)
+            .find((x) => x.sessionId === sessionId);
+          if (s) {
+            s.title = result;
+            s.titleKind = "user";
+            s.titleSubtitle = undefined;
+          }
+          setSummaryRefresh((v) => v + 1);
+        }
+      },
+    });
+
+    setSummaryProgress(null);
+  }, [rows, rawProjects]);
+
+  // Batch compute: run through visible sessions and enrich them (respects cache)
+  const batchCompute = useCallback(async () => {
+    setBatchLoading(true);
+    const visibleSessions = rows
+      .filter((r): r is Extract<Row, { kind: "session" }> => r.kind === "session")
+      .slice(0, 50); // cap to keep startup reasonable
+
+    // Small concurrency: process 4 at a time
+    const batchSize = 4;
+    for (let i = 0; i < visibleSessions.length; i += batchSize) {
+      const batch = visibleSessions.slice(i, i + batchSize);
+      await Promise.all(batch.map((r) => enrichSession(r.session)));
+      setMetricsVersion((v) => v + 1);
+    }
+    setBatchLoading(false);
+  }, [rows]);
 
   const moveSelection = useCallback(
     (direction: 1 | -1) => {
@@ -1006,6 +1237,26 @@ function App({
       return;
     }
 
+    if (input === "M") {
+      batchCompute();
+      return;
+    }
+
+    if (input === "S") {
+      batchSummarize();
+      return;
+    }
+
+    if (input === "f") {
+      setActivityFilter((cur) => nextActivityFilter(cur));
+      return;
+    }
+
+    if (input === "T") {
+      setShowTrivial((v) => !v);
+      return;
+    }
+
     if (input === "1") { switchFilter("today"); return; }
     if (input === "2") { switchFilter("week"); return; }
     if (input === "3") { switchFilter("month"); return; }
@@ -1048,10 +1299,14 @@ function App({
       <Header
         filterLabel={filterLabel}
         sortMode={sortMode}
+        activityFilter={activityFilter}
         sessionCount={sessionCount}
         matchCount={matchCount}
         searchMode={searchMode}
         searchQuery={searchQuery}
+        batchLoading={batchLoading}
+        summaryProgress={summaryProgress}
+        spinner={spinner}
       />
 
       {loading ? (
@@ -1082,6 +1337,7 @@ function App({
             width={leftWidth}
             scrollOffset={scrollOffset}
             searchQuery={searchQuery}
+            metricsMap={metricsMap}
           />
           {wide && (
             <PreviewPane

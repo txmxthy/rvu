@@ -11,6 +11,8 @@ import type {
 } from "./types.js";
 import { applyFilters } from "./filter.js";
 import { shortProjectName } from "./format.js";
+import { extractTitle } from "./title.js";
+import { loadAllSummaries } from "./summaries.js";
 
 function getClaudeDir(): string {
   return process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
@@ -85,6 +87,7 @@ async function scanProjectDir(
   projectsDir: string,
   dir: string,
   filter: FilterOptions,
+  rvuSummaries: Map<string, string>,
 ): Promise<Project | null> {
   const dirPath = join(projectsDir, dir);
   const now = Date.now();
@@ -102,15 +105,34 @@ async function scanProjectDir(
     originalPath = index.originalPath;
 
     if (index.entries?.length) {
-      for (const e of index.entries) {
-        if (e.isSidechain) continue;
-        indexedSessionIds.add(e.sessionId);
-        sessions.push({
-          ...e,
-          projectName: "", // Set later
-          isActive: now - e.fileMtime < 60_000,
-        });
-      }
+      // Stat each indexed JSONL in parallel for file size
+      const indexEntries = index.entries.filter((e) => !e.isSidechain);
+      await Promise.all(
+        indexEntries.map(async (e) => {
+          indexedSessionIds.add(e.sessionId);
+          let fileSize = 0;
+          try {
+            const st = await stat(e.fullPath);
+            fileSize = st.size;
+          } catch {
+            // file may have been removed
+          }
+          // Prefer a locally-generated rvu summary if present
+          const rvuSummary = rvuSummaries.get(e.sessionId);
+          const t = rvuSummary
+            ? { title: rvuSummary, kind: "user" as const, subtitle: undefined }
+            : extractTitle(e.firstPrompt, e.summary);
+          sessions.push({
+            ...e,
+            fileSize,
+            projectName: "", // Set later
+            isActive: now - e.fileMtime < 60_000,
+            title: t.title,
+            titleKind: t.kind,
+            titleSubtitle: t.subtitle,
+          });
+        }),
+      );
     }
   } catch {
     // No index or corrupt — that's fine, we'll scan JSONL files
@@ -152,11 +174,17 @@ async function scanProjectDir(
               originalPath = meta.cwd;
             }
 
+            const firstPrompt = meta?.firstPrompt || "";
+            const rvuSummary = rvuSummaries.get(sessionId);
+            const t = rvuSummary
+              ? { title: rvuSummary, kind: "user" as const, subtitle: undefined }
+              : extractTitle(firstPrompt, "");
             sessions.push({
               sessionId,
               fullPath: filePath,
               fileMtime: mtime,
-              firstPrompt: meta?.firstPrompt || "",
+              fileSize: fileStat.size,
+              firstPrompt,
               summary: "", // No summary without index
               messageCount: 0, // Unknown without full parse
               created,
@@ -166,6 +194,9 @@ async function scanProjectDir(
               isSidechain: false,
               projectName: "", // Set later
               isActive: now - mtime < 60_000,
+              title: t.title,
+              titleKind: t.kind,
+              titleSubtitle: t.subtitle,
             });
           } catch {
             // Skip files we can't stat/read
@@ -224,8 +255,9 @@ export async function scanAllSessions(
     return [];
   }
 
+  const rvuSummaries = await loadAllSummaries();
   const results = await Promise.all(
-    dirs.map((dir) => scanProjectDir(projectsDir, dir, filter)),
+    dirs.map((dir) => scanProjectDir(projectsDir, dir, filter, rvuSummaries)),
   );
 
   const projects = results.filter((p): p is Project => p !== null);

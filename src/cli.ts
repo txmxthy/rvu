@@ -6,6 +6,7 @@ import { renderDashboard } from "./dashboard.js";
 import type { FilterOptions } from "./types.js";
 import type { SortMode } from "./sort.js";
 import { SORT_MODES } from "./sort.js";
+import { summarizeBatch, getSummaryCachePath } from "./summaries.js";
 
 function buildFilter(opts: {
   since?: string;
@@ -98,7 +99,7 @@ program
 
     for (const session of sessions) {
       const time = new Date(session.modified).toLocaleString();
-      const name = session.summary || session.firstPrompt?.slice(0, 60) || session.sessionId.slice(0, 8);
+      const name = session.title || session.sessionId.slice(0, 8);
       const branch = session.gitBranch ? ` [${session.gitBranch}]` : "";
       console.log(
         `${chalk.dim(time)}  ${chalk.bold(session.projectName)}  ${name}${chalk.green(branch)}  ${chalk.dim(session.messageCount + " msgs")}`,
@@ -137,6 +138,59 @@ program
     msg += `${monthCount} this month`;
 
     console.log(msg);
+  });
+
+// Summarize subcommand — spawns `claude -p` to fill summaries for uncached sessions
+program
+  .command("summarize")
+  .description("Generate LLM summaries for sessions (uses `claude -p` headless)")
+  .option("--since <duration>", "Time filter", "30 days")
+  .option("--branch <branch>", "Filter by git branch")
+  .option("--project <name>", "Filter by project name")
+  .option("--concurrency <n>", "Parallel claude processes", "4")
+  .option("--force", "Regenerate summaries even if cached")
+  .option("--limit <n>", "Cap how many sessions to summarise (most recent first)")
+  .action(async (opts) => {
+    const { filter } = buildFilter(opts);
+    const projects = await scanAllSessions(filter);
+    let sessions = flattenSessions(projects);
+    if (opts.limit) sessions = sessions.slice(0, parseInt(opts.limit, 10));
+
+    const concurrency = parseInt(opts.concurrency, 10) || 4;
+    const cachePath = await getSummaryCachePath();
+
+    console.log(
+      chalk.dim(
+        `Summarising up to ${sessions.length} sessions, concurrency=${concurrency}`,
+      ),
+    );
+    console.log(chalk.dim(`Cache: ${cachePath}\n`));
+
+    const startedAt = Date.now();
+    let lastPrint = 0;
+
+    await summarizeBatch(sessions, {
+      concurrency,
+      force: Boolean(opts.force),
+      onProgress: (done, total, id, result) => {
+        const now = Date.now();
+        if (now - lastPrint < 200 && done !== total) return; // throttle
+        lastPrint = now;
+        const isErr = result instanceof Error;
+        const text = isErr
+          ? chalk.red(`error: ${result.message}`)
+          : typeof result === "string" && result
+            ? chalk.white(result)
+            : chalk.dim("(skipped — empty transcript)");
+        const pct = total > 0 ? Math.round((done / total) * 100) : 100;
+        process.stdout.write(
+          `\r${chalk.cyan(`[${done}/${total} ${pct}%]`)} ${id.slice(0, 8)} ${text}\n`,
+        );
+      },
+    });
+
+    const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
+    console.log(chalk.dim(`\nDone in ${elapsed}s`));
   });
 
 program.parse();
