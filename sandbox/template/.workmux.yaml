@@ -1,0 +1,20 @@
+panes:
+  - command: claude --dangerously-skip-permissions
+    focus: true
+  - split: horizontal
+    size: 40
+    command: zsh
+  - split: vertical
+    size: 50
+    command: "just test-watch || zsh"
+
+post_create:
+  - cp -n .env.example .env.local || true
+  - ${IDE:+$IDE .}
+
+files:
+  copy:
+    - .env.local
+
+sandbox:
+  extra_mounts: []   # extend per project if needed

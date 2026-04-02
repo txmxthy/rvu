@@ -1,0 +1,44 @@
+sandbox:
+  enabled: true
+  backend: container
+  image: sandbox:latest
+
+  container:
+    memory: 6G
+    cpus: 4
+
+  # extra_mounts are added by `just setup` if needed (e.g., dotfiles symlink targets).
+  # Do not hardcode user-specific paths here — this file is a shared template.
+
+  env_passthrough:
+    - ANTHROPIC_API_KEY
+    - CLAUDE_CODE_OAUTH_TOKEN
+    - IDE
+
+  # Deny-by-default egress. Only allowlisted domains reachable.
+  # To add domains: append to allowed_domains, then restart the sandbox container.
+  network:
+    policy: deny
+    allowed_domains:
+      # Anthropic
+      - api.anthropic.com
+      - platform.claude.com
+      - claude.ai
+      - statsig.anthropic.com
+      - sentry.io
+      # npm
+      - registry.npmjs.org
+      # PyPI
+      - pypi.org
+      - files.pythonhosted.org
+      - pypi.python.org
+      # GitHub
+      - github.com
+      - api.github.com
+      - codeload.github.com
+      - objects.githubusercontent.com
+      - raw.githubusercontent.com
+      - ghcr.io
+      # uv / astral
+      - astral.sh
+      - files.astral.sh

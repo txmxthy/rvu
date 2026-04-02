@@ -2,9 +2,9 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { homedir } from "node:os";
 
-export type LauncherKind = "inline" | "tmux" | "workmux";
+export type LauncherKind = "inline" | "tmux" | "sandbox";
 
-export const LAUNCHER_KINDS: LauncherKind[] = ["inline", "tmux", "workmux"];
+export const LAUNCHER_KINDS: LauncherKind[] = ["inline", "tmux", "sandbox"];
 
 export interface Config {
   version: 1;
@@ -12,7 +12,7 @@ export interface Config {
   // How resume opens the session.
   // - inline: exec claude --resume in-place (rvu exits)
   // - tmux:   open a new tmux window; rvu stays alive
-  // - workmux: (planned) delegate to workmux binary
+  // - sandbox: resume in a sandboxed container via workmux
   launcher?: LauncherKind;
 }
 

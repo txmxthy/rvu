@@ -6,7 +6,7 @@
   "bin": {
     "rvu": "dist/cli.js"
   },
-  "files": ["dist"],
+  "files": ["dist", "sandbox"],
   "scripts": {
     "build": "tsup",
     "dev": "tsx src/cli.ts",

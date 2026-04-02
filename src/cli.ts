@@ -18,6 +18,14 @@ import {
   loadCurrencySnapshot,
   getRate,
 } from "./currency.js";
+import {
+  sandboxSetup,
+  sandboxBuild,
+  sandboxInit,
+  sandboxDoctor,
+  sandboxShell,
+  sandboxDestroy,
+} from "./sandbox.js";
 import { setCurrencySnapshot, getCurrencyCode } from "./format.js";
 import { getLivePricing } from "./pricing.js";
 
@@ -461,11 +469,12 @@ program
       }
       await saveConfig({ launcher: lower as LauncherKind });
       console.log(chalk.dim("Launcher set to ") + chalk.bold(lower));
-      if (lower === "workmux") {
+      if (lower === "sandbox") {
         console.log(
-          chalk.yellow(
-            "⚠ workmux support is a TODO stub — Enter will print a message and stay put.",
-          ),
+          chalk.dim("Sessions will resume inside a sandboxed container via workmux."),
+        );
+        console.log(
+          chalk.dim("Run 'rvu sandbox doctor' to verify prerequisites."),
         );
       }
       console.log(chalk.dim(`Config: ${configPath()}`));
@@ -478,5 +487,40 @@ program
     console.log(chalk.bold(active) + chalk.dim(` (${source})`));
     console.log(chalk.dim(`Config: ${configPath()}`));
   });
+
+// Sandbox subcommand group
+const sandbox = program
+  .command("sandbox")
+  .description("Container isolation for Claude Code sessions");
+
+sandbox
+  .command("setup")
+  .description("Interactive first-time sandbox setup (build image, configure workmux)")
+  .action(sandboxSetup);
+
+sandbox
+  .command("build")
+  .description("Build the sandbox container image")
+  .action(() => sandboxBuild());
+
+sandbox
+  .command("init")
+  .description("Scaffold sandbox config in the current project")
+  .action(sandboxInit);
+
+sandbox
+  .command("doctor")
+  .description("Check sandbox prerequisites and configuration")
+  .action(() => sandboxDoctor());
+
+sandbox
+  .command("shell")
+  .description("One-off hardened shell in the current directory")
+  .action(() => sandboxShell());
+
+sandbox
+  .command("destroy")
+  .description("Remove sandbox image and back up config")
+  .action(() => sandboxDestroy());
 
 program.parse();
