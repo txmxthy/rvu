@@ -92,12 +92,15 @@ export function CalendarHeatmap({
   weeks,
   width,
   height,
+  compact = false,
 }: {
   byDay: Map<string, DayStats>;
   metric: HeatmapMetric;
   weeks: number;
   width: number;
   height: number;
+  // When true, suppress the legend and hint rows (used when embedded in trends)
+  compact?: boolean;
 }) {
   // Fit weeks into width: 2 chars per cell (cell + space), plus ~6 for weekday labels
   const charsPerWeek = 2;
@@ -206,56 +209,59 @@ export function CalendarHeatmap({
         </Box>
       ))}
 
-      {/* Legend for non-activity metrics */}
-      <Box paddingLeft={labelWidth} marginTop={1}>
-        {metric === "primaryActivity" ? (
-          <Text color={c(MUTED)}>
-            Categories:{" "}
-            {(
-              [
-                "code",
-                "debug",
-                "feat",
-                "refactor",
-                "test",
-                "explore",
-                "plan",
-                "agents",
-                "vcs",
-                "build",
-                "deploy",
-                "chat",
-              ] as ActivityCategory[]
-            ).map((cat, i, arr) => (
-              <Text key={cat}>
-                <Text color={c(CATEGORY_COLORS[cat])}>█</Text>
-                <Text>{cat}</Text>
-                {i < arr.length - 1 ? <Text>  </Text> : null}
+      {/* Legend + hint — hidden in compact mode (embedded in trends) */}
+      {!compact && (
+        <>
+          <Box paddingLeft={labelWidth} marginTop={1}>
+            {metric === "primaryActivity" ? (
+              <Text color={c(MUTED)}>
+                Categories:{" "}
+                {(
+                  [
+                    "code",
+                    "debug",
+                    "feat",
+                    "refactor",
+                    "test",
+                    "explore",
+                    "plan",
+                    "agents",
+                    "vcs",
+                    "build",
+                    "deploy",
+                    "chat",
+                  ] as ActivityCategory[]
+                ).map((cat, i, arr) => (
+                  <Text key={cat}>
+                    <Text color={c(CATEGORY_COLORS[cat])}>█</Text>
+                    <Text>{cat}</Text>
+                    {i < arr.length - 1 ? <Text>  </Text> : null}
+                  </Text>
+                ))}
               </Text>
-            ))}
-          </Text>
-        ) : (
-          <Text color={c(MUTED)}>
-            less{" "}
-            {[0.1, 0.3, 0.5, 0.7, 0.9].map((p, i) => (
-              <Text key={i} color={c(gradientColor(p))}>
-                █{" "}
+            ) : (
+              <Text color={c(MUTED)}>
+                less{" "}
+                {[0.1, 0.3, 0.5, 0.7, 0.9].map((p, i) => (
+                  <Text key={i} color={c(gradientColor(p))}>
+                    █{" "}
+                  </Text>
+                ))}
+                more
               </Text>
-            ))}
-            more
-          </Text>
-        )}
-      </Box>
+            )}
+          </Box>
 
-      {/* Hint row */}
-      <Box paddingLeft={labelWidth} marginTop={1}>
-        <Text color={c(MUTED)}>
-          <Text bold color={c(ACCENT_SOFT)}>m</Text> next metric{"  "}
-          <Text bold color={c(ACCENT_SOFT)}>M</Text> prev metric{"  "}
-          <Text bold color={c(ACCENT_SOFT)}>1/2/3</Text> 3/6/12 months{"  "}
-          <Text bold color={c(ACCENT_SOFT)}>c / Esc</Text> back
-        </Text>
-      </Box>
+          <Box paddingLeft={labelWidth} marginTop={1}>
+            <Text color={c(MUTED)}>
+              <Text bold color={c(ACCENT_SOFT)}>m</Text> next metric{"  "}
+              <Text bold color={c(ACCENT_SOFT)}>M</Text> prev metric{"  "}
+              <Text bold color={c(ACCENT_SOFT)}>1/2/3</Text> 3/6/12 months{"  "}
+              <Text bold color={c(ACCENT_SOFT)}>c / Esc</Text> back
+            </Text>
+          </Box>
+        </>
+      )}
     </Box>
   );
 }

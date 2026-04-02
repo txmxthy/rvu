@@ -13,6 +13,7 @@
     "prepublishOnly": "npm run build"
   },
   "keywords": ["claude", "claude-code", "sessions", "tui", "terminal"],
+  "author": "txmxthy",
   "license": "Apache-2.0",
   "engines": {
     "node": ">=18"

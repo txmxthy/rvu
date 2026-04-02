@@ -2,9 +2,18 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { homedir } from "node:os";
 
+export type LauncherKind = "inline" | "tmux" | "workmux";
+
+export const LAUNCHER_KINDS: LauncherKind[] = ["inline", "tmux", "workmux"];
+
 export interface Config {
   version: 1;
   currency?: string; // ISO 4217 code; undefined = auto-detect
+  // How resume opens the session.
+  // - inline: exec claude --resume in-place (rvu exits)
+  // - tmux:   open a new tmux window; rvu stays alive
+  // - workmux: (planned) delegate to workmux binary
+  launcher?: LauncherKind;
 }
 
 function rvuDir(): string {

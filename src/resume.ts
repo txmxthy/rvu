@@ -1,30 +1,26 @@
-import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { homedir } from "node:os";
+// Back-compat shim around the launcher dispatcher. Existing callers that
+// just want "resume this session with whatever mode is active" use this.
+
 import type { Session } from "./types.js";
+import { launchSession, type LaunchResult } from "./launcher.js";
+import type { LauncherKind } from "./config.js";
 
 export interface ResumeResult {
   success: boolean;
+  mode: LaunchResult["mode"];
+  message?: string;
   error?: string;
 }
 
-export function resumeSession(session: Session): ResumeResult {
-  let cwd = session.projectPath;
-
-  if (!existsSync(cwd)) {
-    cwd = homedir();
-  }
-
-  try {
-    execFileSync("claude", ["--resume", session.sessionId], {
-      stdio: "inherit",
-      cwd,
-    });
-    return { success: true };
-  } catch (err) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "Unknown error",
-    };
-  }
+export function resumeSession(
+  session: Session,
+  kind: LauncherKind = "inline",
+): ResumeResult {
+  const result = launchSession(session, kind);
+  return {
+    success: result.success,
+    mode: result.mode,
+    message: result.message,
+    error: result.error,
+  };
 }

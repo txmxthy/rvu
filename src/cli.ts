@@ -1,19 +1,25 @@
 import { Command } from "commander";
 import chalk from "chalk";
-import { parseTimeRange } from "./filter.js";
+import { parseTimeRange, getFilterLabel, filterByHere } from "./filter.js";
 import { scanAllSessions, totalSessionCount, flattenSessions } from "./scanner.js";
 import { renderDashboard } from "./dashboard.js";
 import type { FilterOptions } from "./types.js";
 import type { SortMode } from "./sort.js";
 import { SORT_MODES } from "./sort.js";
 import { summarizeBatch, getSummaryCachePath } from "./summaries.js";
-import { getConfig, saveConfig, configPath } from "./config.js";
+import { getConfig, saveConfig, configPath, LAUNCHER_KINDS } from "./config.js";
+import type { LauncherKind } from "./config.js";
+import { computeOverview } from "./aggregation.js";
+import { enrichSession, getSessionMetricsCache } from "./enricher.js";
+import { formatCost } from "./format.js";
+import { exportCsv, exportJson, writeExport } from "./export.js";
 import {
   detectCurrency,
   loadCurrencySnapshot,
   getRate,
 } from "./currency.js";
-import { setCurrencySnapshot } from "./format.js";
+import { setCurrencySnapshot, getCurrencyCode } from "./format.js";
+import { getLivePricing } from "./pricing.js";
 
 // Initialise the currency snapshot before any command runs, allowing
 // per-invocation override via --currency.
@@ -51,16 +57,49 @@ function parseSort(s: string | undefined): SortMode {
   return "recent";
 }
 
+// Per-invocation launcher override (not persisted).
+let launcherOverride: LauncherKind | null = null;
+// Global --here flag (set in preAction from global opts or subcommand opts).
+let globalHere = false;
+
+export function getLauncherOverride(): LauncherKind | null {
+  return launcherOverride;
+}
+
 const program = new Command()
   .name("rvu")
   .description("rvu — global TUI session browser for Claude Code")
   .version("0.1.0")
-  .option("--currency <code>", "Override active currency (ISO 4217, e.g. GBP)");
+  .option("--currency <code>", "Override active currency (ISO 4217, e.g. GBP)")
+  .option(
+    "--launcher <kind>",
+    `Override launcher for this run: ${LAUNCHER_KINDS.join(" | ")}`,
+  )
+  .option("--here", "Scope to sessions from current directory");
 
-// Load currency exactly once, before any command runs
+// Load currency + live pricing exactly once, before any command runs.
+// Pricing fetch is fire-and-forget-safe (fallback table handles failure).
 program.hook("preAction", async (thisCommand) => {
-  const opts = thisCommand.opts() as { currency?: string };
-  await initCurrency(opts.currency);
+  const opts = thisCommand.opts() as {
+    currency?: string;
+    launcher?: string;
+    here?: boolean;
+  };
+  await Promise.all([initCurrency(opts.currency), getLivePricing()]);
+  if (opts.here) globalHere = true;
+  if (opts.launcher) {
+    const kind = opts.launcher.toLowerCase();
+    if ((LAUNCHER_KINDS as string[]).includes(kind)) {
+      launcherOverride = kind as LauncherKind;
+    } else {
+      console.error(
+        chalk.red(
+          `Unknown launcher: ${opts.launcher}. Valid: ${LAUNCHER_KINDS.join(", ")}`,
+        ),
+      );
+      process.exit(1);
+    }
+  }
 });
 
 // Default: TUI
@@ -70,14 +109,17 @@ program
   .option("--since <duration>", "Time filter: today, week, month, '3 days'", "7 days")
   .option("--branch <branch>", "Filter by git branch")
   .option("--project <name>", "Filter by project name")
+  .option("--here", "Scope to sessions from current directory")
   .option("--sort <mode>", `Sort: ${SORT_MODES.join("|")}`, "recent")
   .action(async (opts) => {
     const { filter, sinceLabel } = buildFilter(opts);
     const sort = parseSort(opts.sort);
+    const herePath = (opts.here || globalHere) ? process.cwd() : undefined;
     if (process.stdout.isTTY) {
-      renderDashboard(filter, sinceLabel, sort);
+      renderDashboard(filter, sinceLabel, sort, getLauncherOverride(), herePath);
     } else {
-      const projects = await scanAllSessions(filter);
+      let projects = await scanAllSessions(filter);
+      if (herePath) projects = filterByHere(projects, herePath);
       console.log(JSON.stringify(flattenSessions(projects), null, 2));
     }
   });
@@ -93,14 +135,17 @@ for (const [name, since] of [
     .description(`Browse sessions from ${name}`)
     .option("--branch <branch>", "Filter by git branch")
     .option("--project <name>", "Filter by project name")
+    .option("--here", "Scope to sessions from current directory")
     .option("--sort <mode>", `Sort: ${SORT_MODES.join("|")}`, "recent")
     .action(async (opts) => {
       const { filter, sinceLabel } = buildFilter({ ...opts, since });
       const sort = parseSort(opts.sort);
+      const herePath = (opts.here || globalHere) ? process.cwd() : undefined;
       if (process.stdout.isTTY) {
-        renderDashboard(filter, sinceLabel, sort);
+        renderDashboard(filter, sinceLabel, sort, getLauncherOverride(), herePath);
       } else {
-        const projects = await scanAllSessions(filter);
+        let projects = await scanAllSessions(filter);
+        if (herePath) projects = filterByHere(projects, herePath);
         console.log(JSON.stringify(flattenSessions(projects), null, 2));
       }
     });
@@ -113,10 +158,16 @@ program
   .option("--since <duration>", "Time filter", "7 days")
   .option("--branch <branch>", "Filter by git branch")
   .option("--project <name>", "Filter by project name")
+  .option("--here", "Scope to sessions from current directory")
   .option("--json", "Output as JSON")
   .action(async (opts) => {
     const { filter } = buildFilter(opts);
-    const projects = await scanAllSessions(filter);
+    let projects = await scanAllSessions(filter);
+    if (opts.here || globalHere) projects = filterByHere(projects, process.cwd());
+    if ((opts.here || globalHere) && projects.length === 0) {
+      console.log(chalk.dim(`No sessions found for ${process.cwd()}. Try without --here.`));
+      return;
+    }
     const sessions = flattenSessions(projects);
 
     if (opts.json) {
@@ -135,36 +186,79 @@ program
     console.log(chalk.dim(`\n${sessions.length} sessions`));
   });
 
-// Status one-liner
+// Status one-liner — overview stats for the selected period.
+// Matches the dashboard's Overview banner: cost, calls, sessions, cache hit.
 program
   .command("status")
-  .description("One-line session summary")
-  .action(async () => {
-    const todayRange = parseTimeRange("today");
-    const weekRange = parseTimeRange("week");
-    const monthRange = parseTimeRange("month");
-
-    const [todayProjects, weekProjects, monthProjects] = await Promise.all([
-      scanAllSessions({ ...todayRange }),
-      scanAllSessions({ ...weekRange }),
-      scanAllSessions({ ...monthRange }),
-    ]);
-
-    const todayCount = totalSessionCount(todayProjects);
-    const weekCount = totalSessionCount(weekProjects);
-    const monthCount = totalSessionCount(monthProjects);
-    const todayProjectCount = todayProjects.length;
-
-    let msg = chalk.bold(`${todayCount} session${todayCount !== 1 ? "s" : ""} today`);
-    if (todayProjectCount > 0) {
-      msg += chalk.dim(` (${todayProjectCount} project${todayProjectCount !== 1 ? "s" : ""})`);
+  .description("One-line session summary (cost, calls, sessions, cache hit)")
+  .option("--since <duration>", "Time filter: today, week, month, '30 days'", "7 days")
+  .option("--here", "Scope to sessions from current directory")
+  .option("--format <fmt>", "Output format: text | json", "text")
+  .action(async (opts: { since: string; format: string; here?: boolean }) => {
+    const range = parseTimeRange(opts.since);
+    let projects = await scanAllSessions(range);
+    if (opts.here || globalHere) projects = filterByHere(projects, process.cwd());
+    if ((opts.here || globalHere) && projects.length === 0) {
+      console.log(chalk.dim(`No sessions found for ${process.cwd()}. Try without --here.`));
+      return;
     }
-    msg += chalk.dim(" | ");
-    msg += `${weekCount} this week`;
-    msg += chalk.dim(" | ");
-    msg += `${monthCount} this month`;
+    const sessions = flattenSessions(projects);
 
-    console.log(msg);
+    // Warm metrics in parallel so the overview has data to report.
+    const CONCURRENCY = 4;
+    const queue = [...sessions];
+    async function worker(): Promise<void> {
+      while (queue.length > 0) {
+        const s = queue.shift();
+        if (!s) break;
+        try {
+          await enrichSession(s);
+        } catch {
+          // skip unreadable sessions
+        }
+      }
+    }
+    const workers = Array.from(
+      { length: Math.min(CONCURRENCY, queue.length) },
+      () => worker(),
+    );
+    await Promise.all(workers);
+
+    const overview = computeOverview(projects, getSessionMetricsCache(), {
+      from: range.since,
+      to: range.until,
+    });
+    const periodLabel = getFilterLabel(opts.since);
+
+    if (opts.format === "json") {
+      const out = {
+        cost: overview.totalCost,
+        costUsd: overview.totalCost,
+        currency: getCurrencyCode(),
+        calls: overview.totalCalls,
+        sessions: overview.totalSessions,
+        cacheHitPct: overview.cacheHitPct,
+        inputTokens: overview.totalInput,
+        outputTokens: overview.totalOutput,
+        cacheReadTokens: overview.totalCacheRead,
+        cacheWriteTokens: overview.totalCacheWrite,
+        period: opts.since,
+        periodLabel,
+      };
+      console.log(JSON.stringify(out, null, 2));
+      return;
+    }
+
+    // Text: `$54.32 NZD · 1,234 calls · 47 sessions · 87% cache hit · last 7 days`
+    const sep = chalk.dim(" · ");
+    const parts = [
+      chalk.bold(formatCost(overview.totalCost)),
+      `${chalk.bold(overview.totalCalls.toLocaleString())}${chalk.dim(" calls")}`,
+      `${chalk.bold(overview.totalSessions.toLocaleString())}${chalk.dim(" sessions")}`,
+      `${chalk.bold(`${overview.cacheHitPct.toFixed(0)}%`)}${chalk.dim(" cache hit")}`,
+      chalk.dim(periodLabel.toLowerCase()),
+    ];
+    console.log(parts.join(sep));
   });
 
 // Summarize subcommand — spawns `claude -p` to fill summaries for uncached sessions
@@ -218,6 +312,70 @@ program
 
     const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
     console.log(chalk.dim(`\nDone in ${elapsed}s`));
+  });
+
+// Export: multi-section CSV (paste into a spreadsheet) or structured JSON
+program
+  .command("export")
+  .description("Export usage data as CSV or JSON")
+  .option("--since <duration>", "Time filter", "30 days")
+  .option("--branch <branch>", "Filter by git branch")
+  .option("--project <name>", "Filter by project name")
+  .option("--here", "Scope to sessions from current directory")
+  .option("--format <fmt>", "csv | json", "csv")
+  .option("--output <path>", "Write to file instead of stdout")
+  .action(async (opts: {
+    since: string;
+    branch?: string;
+    project?: string;
+    here?: boolean;
+    format: string;
+    output?: string;
+  }) => {
+    const { filter } = buildFilter(opts);
+    let projects = await scanAllSessions(filter);
+    if (opts.here || globalHere) projects = filterByHere(projects, process.cwd());
+    if ((opts.here || globalHere) && projects.length === 0) {
+      console.log(chalk.dim(`No sessions found for ${process.cwd()}. Try without --here.`));
+      return;
+    }
+    const sessions = flattenSessions(projects);
+
+    // Warm metrics (concurrency 4) — mirrors `status`
+    const queue = [...sessions];
+    async function worker(): Promise<void> {
+      while (queue.length > 0) {
+        const s = queue.shift();
+        if (!s) break;
+        try {
+          await enrichSession(s);
+        } catch {
+          // skip
+        }
+      }
+    }
+    await Promise.all(
+      Array.from({ length: Math.min(4, queue.length) }, () => worker()),
+    );
+
+    const range = { from: filter.since, to: filter.until };
+    const metrics = getSessionMetricsCache();
+
+    const fmt = opts.format.toLowerCase();
+    let content: string;
+    if (fmt === "json") {
+      content = exportJson(projects, metrics, range) + "\n";
+    } else if (fmt === "csv") {
+      content = exportCsv(projects, metrics, range);
+    } else {
+      console.error(chalk.red(`Unknown format: ${opts.format}. Use csv or json.`));
+      process.exit(1);
+    }
+
+    await writeExport(content, opts.output);
+    if (opts.output) {
+      console.error(chalk.dim(`Wrote ${opts.output}`));
+    }
   });
 
 // Currency subcommand: get / set / reset persistent currency override
@@ -274,6 +432,50 @@ program
         console.log(chalk.dim(`1 USD = ${rate.toFixed(4)} ${active}`));
       }
     }
+    console.log(chalk.dim(`Config: ${configPath()}`));
+  });
+
+// Launcher subcommand: show / set / reset persistent launcher preference
+program
+  .command("launcher [kind]")
+  .description(
+    `Show or set how Enter opens a session. Valid: ${LAUNCHER_KINDS.join(" | ")}`,
+  )
+  .option("--reset", "Clear override and revert to default (inline)")
+  .action(async (kind: string | undefined, opts: { reset?: boolean }) => {
+    const cfg = await getConfig();
+
+    if (opts.reset) {
+      await saveConfig({ launcher: null });
+      console.log(chalk.dim("Cleared launcher override. Default: ") + chalk.bold("inline"));
+      return;
+    }
+
+    if (kind) {
+      const lower = kind.toLowerCase();
+      if (!(LAUNCHER_KINDS as string[]).includes(lower)) {
+        console.error(
+          chalk.red(`Unknown launcher: ${kind}. Valid: ${LAUNCHER_KINDS.join(", ")}`),
+        );
+        process.exit(1);
+      }
+      await saveConfig({ launcher: lower as LauncherKind });
+      console.log(chalk.dim("Launcher set to ") + chalk.bold(lower));
+      if (lower === "workmux") {
+        console.log(
+          chalk.yellow(
+            "⚠ workmux support is a TODO stub — Enter will print a message and stay put.",
+          ),
+        );
+      }
+      console.log(chalk.dim(`Config: ${configPath()}`));
+      return;
+    }
+
+    // Show current
+    const active = cfg.launcher ?? "inline";
+    const source = cfg.launcher ? "override" : "default";
+    console.log(chalk.bold(active) + chalk.dim(` (${source})`));
     console.log(chalk.dim(`Config: ${configPath()}`));
   });
 

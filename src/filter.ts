@@ -1,4 +1,5 @@
-import type { FilterOptions, Session } from "./types.js";
+import { resolve } from "node:path";
+import type { FilterOptions, Session, Project } from "./types.js";
 
 export function parseTimeRange(input: string): { since: Date; until: Date } {
   const now = new Date();
@@ -125,4 +126,32 @@ export function nextPeriod(currentIndex: number, dir: 1 | -1): number {
   if (next < 0) return 0;
   if (next >= PERIOD_CYCLE.length) return PERIOD_CYCLE.length - 1;
   return next;
+}
+
+// Filter projects to only those matching the given cwd.
+// Used by --here to scope rvu to the current working directory's project.
+//
+// Strategy: find all projects where cwd is the project path or is inside
+// it, then keep only the most specific match (longest originalPath). This
+// prevents `~` from matching everything.
+export function filterByHere(projects: Project[], cwd: string): Project[] {
+  const resolved = resolve(cwd);
+
+  // First, check for an exact match — most common case.
+  const exact = projects.filter(
+    (p) => resolve(p.originalPath) === resolved,
+  );
+  if (exact.length > 0) return exact;
+
+  // No exact match — cwd is a subdirectory of one or more projects.
+  // Keep only the deepest (most specific) parent project.
+  const parents = projects
+    .filter((p) => resolved.startsWith(resolve(p.originalPath) + "/"))
+    .sort((a, b) => b.originalPath.length - a.originalPath.length);
+
+  if (parents.length === 0) return [];
+
+  // All projects at the same depth as the deepest match.
+  const deepest = parents[0]!.originalPath.length;
+  return parents.filter((p) => p.originalPath.length === deepest);
 }

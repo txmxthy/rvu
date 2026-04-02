@@ -21,6 +21,7 @@ import {
   PERIOD_CYCLE,
   defaultPeriodIndex,
   nextPeriod,
+  filterByHere,
 } from "./filter.js";
 import {
   formatRelativeTime,
@@ -31,6 +32,7 @@ import {
   formatCount,
   truncate,
   getCurrencyCode,
+  shortProjectName,
 } from "./format.js";
 import type { TitleKind } from "./title.js";
 import { CATEGORY_LABELS } from "./classifier.js";
@@ -52,15 +54,21 @@ import {
 } from "./theme.js";
 import { sortProjects, nextSortMode, SORT_LABELS } from "./sort.js";
 import type { SortMode } from "./sort.js";
-import { resumeSession } from "./resume.js";
+import { launchSession } from "./launcher.js";
+import type { LauncherKind } from "./config.js";
+import { getConfig, saveConfig, LAUNCHER_KINDS } from "./config.js";
 import { summarizeBatch } from "./summaries.js";
-import { CalendarHeatmap } from "./calendar.js";
+import { Sparkline } from "./charts.js";
+import { TrendsView, nextTrendsMetric } from "./trends.js";
+import type { TrendsMetric } from "./trends.js";
+import { TranscriptPreview } from "./preview.js";
 import {
   aggregateByDay,
+  computeOverview,
   nextMetric,
   prevMetric,
 } from "./aggregation.js";
-import type { HeatmapMetric } from "./aggregation.js";
+import type { HeatmapMetric, OverviewStats } from "./aggregation.js";
 
 // ============================================================================
 // Hooks
@@ -198,81 +206,38 @@ function highlightMatches(
 
 // ============================================================================
 // Overview banner — aggregate stats across the visible filter window
+// (computeOverview + OverviewStats live in aggregation.ts so the CLI
+// status command can share them without pulling React)
 // ============================================================================
 
-interface OverviewStats {
-  totalCost: number;
-  totalCalls: number;
-  totalSessions: number;
-  totalInput: number;
-  totalOutput: number;
-  totalCacheRead: number;
-  totalCacheWrite: number;
-  cacheHitPct: number;
-  coveredSessions: number;
-}
-
-function computeOverview(
-  projects: Project[],
-  metricsMap: Map<string, SessionMetrics>,
-): OverviewStats {
-  let totalCost = 0;
-  let totalCalls = 0;
-  let totalSessions = 0;
-  let totalInput = 0;
-  let totalOutput = 0;
-  let totalCacheRead = 0;
-  let totalCacheWrite = 0;
-  let coveredSessions = 0;
-
-  for (const p of projects) {
-    for (const s of p.sessions) {
-      totalSessions++;
-      const m = metricsMap.get(s.sessionId);
-      if (!m) continue;
-      coveredSessions++;
-      totalCost += m.totalCost;
-      for (const mb of m.models) totalCalls += mb.calls;
-      totalInput += m.totalInputTokens;
-      totalOutput += m.totalOutputTokens;
-      totalCacheRead += m.totalCacheReadTokens;
-      totalCacheWrite += m.totalCacheWriteTokens;
-    }
-  }
-
-  const denom = totalInput + totalCacheRead;
-  const cacheHitPct = denom > 0 ? (totalCacheRead / denom) * 100 : 0;
-
-  return {
-    totalCost,
-    totalCalls,
-    totalSessions,
-    totalInput,
-    totalOutput,
-    totalCacheRead,
-    totalCacheWrite,
-    cacheHitPct,
-    coveredSessions,
-  };
-}
-
 function Overview({ stats }: { stats: OverviewStats }) {
+  // Hide the sparkline when we don't have a meaningful cost series
+  const sparkSeries = stats.dailyCostSeries.filter((v) => v > 0).length > 0
+    ? stats.dailyCostSeries
+    : null;
   return (
     <Box flexDirection="column" paddingX={1} marginBottom={1}>
-      <Box>
-        <Text bold color={c(COST)}>
-          {formatCost(stats.totalCost)}
-          <Text color={c(MUTED)}> {getCurrencyCode()}</Text>
-        </Text>
-        <Text color={c(MUTED)}> cost  </Text>
-        <Text bold>{formatCount(stats.totalCalls)}</Text>
-        <Text color={c(MUTED)}> calls  </Text>
-        <Text bold>{formatCount(stats.totalSessions)}</Text>
-        <Text color={c(MUTED)}> sessions  </Text>
-        <Text bold color={c(HIGHLIGHT)}>
-          {stats.cacheHitPct.toFixed(0)}%
-        </Text>
-        <Text color={c(MUTED)}> cache hit</Text>
+      <Box flexDirection="row" justifyContent="space-between">
+        <Box>
+          <Text bold color={c(COST)}>
+            {formatCost(stats.totalCost)}
+            <Text color={c(MUTED)}> {getCurrencyCode()}</Text>
+          </Text>
+          <Text color={c(MUTED)}> cost  </Text>
+          <Text bold>{formatCount(stats.totalCalls)}</Text>
+          <Text color={c(MUTED)}> calls  </Text>
+          <Text bold>{formatCount(stats.totalSessions)}</Text>
+          <Text color={c(MUTED)}> sessions  </Text>
+          <Text bold color={c(HIGHLIGHT)}>
+            {stats.cacheHitPct.toFixed(0)}%
+          </Text>
+          <Text color={c(MUTED)}> cache hit</Text>
+        </Box>
+        {sparkSeries && (
+          <Box flexShrink={0}>
+            <Sparkline values={sparkSeries} width={24} />
+          </Box>
+        )}
       </Box>
       <Box>
         <Text color={c(MUTED)}>
@@ -297,6 +262,7 @@ function Header({
   batchLoading,
   summaryProgress,
   spinner,
+  scopeLabel,
 }: {
   filterLabel: string;
   sortMode: SortMode;
@@ -307,6 +273,7 @@ function Header({
   batchLoading: boolean;
   summaryProgress: { done: number; total: number } | null;
   spinner: string;
+  scopeLabel?: string;
 }) {
   return (
     <Box
@@ -320,6 +287,12 @@ function Header({
         <Text bold color={c(ACCENT)}>
           ◉ rvu
         </Text>
+        {scopeLabel && (
+          <>
+            <Text color={c(MUTED)}> · </Text>
+            <Text color={c(SUCCESS)}>{scopeLabel}</Text>
+          </>
+        )}
         <Text color={c(MUTED)}> · </Text>
         <Text color={c(ACCENT_SOFT)}>{filterLabel}</Text>
         <Text color={c(MUTED)}> · sort: </Text>
@@ -880,9 +853,11 @@ function HelpOverlay({ width, height }: { width: number; height: number }) {
     ["zc / zo / za", "collapse all / expand all / toggle"],
     ["/", "search (esc to clear)"],
     ["s", "cycle sort: recent → count → cost → a–z"],
-    ["c", "open calendar heatmap (m / M to cycle metrics)"],
+    ["t", "trends & calendar (m: chart metric, M: heatmap metric)"],
+    ["v", "preview session transcript (Enter to resume)"],
     ["T", "toggle show empty/ghost sessions"],
     ["M", "load metrics for visible sessions"],
+    ["L", "cycle launcher mode (inline → tmux → workmux)"],
     ["S", "generate summaries (spawns claude -p)"],
     ["1 / 3", "step period shorter / longer (today → 7d → 30d → 3m → 6m → 1y → all)"],
     ["2", "reset period to 7 days"],
@@ -941,6 +916,8 @@ function HelpOverlay({ width, height }: { width: number; height: number }) {
       ))}
       <Text> </Text>
       <Text color={c(MUTED)}>any key to dismiss</Text>
+      <Text> </Text>
+      <Text color={c(MUTED)}>by <Text color={c(ACCENT_SOFT)}>@txmxthy</Text> · github.com/txmxthy/rvu</Text>
     </Box>
   );
 }
@@ -953,12 +930,12 @@ function StatusBar({
   totalCost,
   visibleCount,
   totalCount,
-  hasHelp,
+  flash,
 }: {
   totalCost: number | null;
   visibleCount: number;
   totalCount: number;
-  hasHelp: boolean;
+  flash: string | null;
 }) {
   return (
     <Box
@@ -969,23 +946,28 @@ function StatusBar({
       borderColor={c(MUTED)}
     >
       <Box>
-        <Text color={c(MUTED)}>
-          <Text bold color={c(ACCENT_SOFT)}>?</Text> help{"  "}
-          <Text bold color={c(ACCENT_SOFT)}>j/k</Text> nav{"  "}
-          <Text bold color={c(ACCENT_SOFT)}>Enter</Text> open{"  "}
-          <Text bold color={c(ACCENT_SOFT)}>/</Text> search{"  "}
-          <Text bold color={c(ACCENT_SOFT)}>s</Text> sort{"  "}
-          <Text bold color={c(ACCENT_SOFT)}>1</Text>/<Text bold color={c(ACCENT_SOFT)}>3</Text> period{"  "}
-          <Text bold color={c(ACCENT_SOFT)}>c</Text> calendar{"  "}
-          <Text bold color={c(ACCENT_SOFT)}>S</Text> summarise{"  "}
-          <Text bold color={c(ACCENT_SOFT)}>q</Text> quit
-        </Text>
+        {flash ? (
+          <Text color={c(HIGHLIGHT)}>{flash}</Text>
+        ) : (
+          <Text color={c(MUTED)}>
+            <Text bold color={c(ACCENT_SOFT)}>?</Text> help{"  "}
+            <Text bold color={c(ACCENT_SOFT)}>j/k</Text> nav{"  "}
+            <Text bold color={c(ACCENT_SOFT)}>Enter</Text> open{"  "}
+            <Text bold color={c(ACCENT_SOFT)}>/</Text> search{"  "}
+            <Text bold color={c(ACCENT_SOFT)}>s</Text> sort{"  "}
+            <Text bold color={c(ACCENT_SOFT)}>1</Text>/<Text bold color={c(ACCENT_SOFT)}>3</Text> period{"  "}
+            <Text bold color={c(ACCENT_SOFT)}>t</Text> trends{"  "}
+            <Text bold color={c(ACCENT_SOFT)}>v</Text> preview{"  "}
+            <Text bold color={c(ACCENT_SOFT)}>L</Text> launcher{"  "}
+            <Text bold color={c(ACCENT_SOFT)}>q</Text> quit
+          </Text>
+        )}
       </Box>
       <Box>
         <Text color={c(MUTED)}>
           {visibleCount !== totalCount
-            ? `${visibleCount} / ${totalCount}`
-            : `${totalCount}`}
+            ? `${visibleCount} / ${totalCount} sessions`
+            : `${totalCount} sessions`}
           {totalCost !== null && (
             <>
               {"  "}
@@ -1006,10 +988,14 @@ function App({
   initialFilter,
   initialSince,
   initialSort,
+  initialLauncher,
+  herePath,
 }: {
   initialFilter: FilterOptions;
   initialSince: string;
   initialSort: SortMode;
+  initialLauncher?: LauncherKind | null;
+  herePath?: string;
 }) {
   const { exit } = useApp();
   const { width: termWidth, height: rawHeight } = useTerminalSize();
@@ -1038,17 +1024,63 @@ function App({
   } | null>(null);
   const [summaryRefresh, setSummaryRefresh] = useState(0);
   const [showTrivial, setShowTrivial] = useState(false);
-  const [calendarMode, setCalendarMode] = useState(false);
   const [calendarMetric, setCalendarMetric] = useState<HeatmapMetric>("cost");
-  const [calendarWeeks, setCalendarWeeks] = useState(26); // 6 months default
   const [calendarProjects, setCalendarProjects] = useState<Project[]>([]);
   const [calendarLoading, setCalendarLoading] = useState(false);
+  const [trendsMode, setTrendsMode] = useState(false);
+  const [trendsMetric, setTrendsMetric] = useState<TrendsMetric>("cost");
+  const [previewSession, setPreviewSession] = useState<Session | null>(null);
   const [searchMode, setSearchMode] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [showHelp, setShowHelp] = useState(false);
   const [pendingG, setPendingG] = useState(false);
   const [pendingZ, setPendingZ] = useState(false);
+  const [launcherKind, setLauncherKind] = useState<LauncherKind>("inline");
+  const [flash, setFlash] = useState<string | null>(null);
+
+  // Resolve the active launcher (CLI override → config → "inline")
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const cfg = await getConfig();
+      if (cancelled) return;
+      setLauncherKind(initialLauncher ?? cfg.launcher ?? "inline");
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Auto-dismiss flash messages after 2.5s
+  useEffect(() => {
+    if (!flash) return;
+    const id = setTimeout(() => setFlash(null), 2500);
+    return () => clearTimeout(id);
+  }, [flash]);
+
+  // Dispatch resume via the configured launcher. inline exits Ink so claude
+  // takes the TTY; tmux/workmux spawn detached and we stay alive.
+  const performLaunch = useCallback(
+    (session: Session) => {
+      const kind = launcherKind;
+      if (kind === "inline") {
+        exit();
+        setTimeout(() => {
+          launchSession(session, "inline");
+          process.exit(0);
+        }, 50);
+        return;
+      }
+      const result = launchSession(session, kind);
+      setFlash(
+        result.error
+          ? `launcher error: ${result.error}`
+          : result.message ?? `launched (${kind})`,
+      );
+    },
+    [launcherKind, exit],
+  );
 
   const metricsMap = useMemo(() => {
     void metricsVersion; // re-run on version bump
@@ -1082,8 +1114,12 @@ function App({
   const rows = useMemo(() => buildRows(projects, collapsed), [projects, collapsed]);
 
   const overviewStats = useMemo(
-    () => computeOverview(projects, metricsMap),
-    [projects, metricsMap, metricsVersion],
+    () =>
+      computeOverview(projects, metricsMap, {
+        from: filter.since,
+        to: filter.until,
+      }),
+    [projects, metricsMap, metricsVersion, filter.since, filter.until],
   );
 
   const wide = termWidth >= 90;
@@ -1093,7 +1129,7 @@ function App({
   // The right pane gets the full listHeight; the session list inside the
   // left column gets listHeight - overviewLines.
   // overviewLines = 2 content lines + 1 trailing blank gap.
-  const overviewLines = !calendarMode ? 3 : 0;
+  const overviewLines = !trendsMode ? 3 : 0;
   const listHeight = Math.max(5, termHeight - 2);
 
   const spinner = useSpinner(metricsLoading);
@@ -1102,7 +1138,8 @@ function App({
   // Load sessions
   useEffect(() => {
     setLoading(true);
-    scanAllSessions(filter).then((p) => {
+    scanAllSessions(filter).then((scanned) => {
+      const p = herePath ? filterByHere(scanned, herePath) : scanned;
       setRawProjects(p);
 
       // Start with every project collapsed — scan the tree, expand what you want
@@ -1217,8 +1254,9 @@ function App({
   );
 
   // Scan all sessions (bypasses current --since) for calendar view
-  const openCalendar = useCallback(async () => {
-    setCalendarMode(true);
+  // Load all-time session data for the calendar heatmap (shared by calendar
+  // view and the compact heatmap inside the trends view).
+  const loadCalendarData = useCallback(async () => {
     if (calendarProjects.length > 0) return; // already loaded
     setCalendarLoading(true);
     const allTime = {
@@ -1229,6 +1267,7 @@ function App({
     setCalendarProjects(p);
     setCalendarLoading(false);
   }, [calendarProjects.length]);
+
 
   // Batch summarize: spawn claude -p to generate summaries for visible sessions.
   // Progress counter updates the header; titles refresh once each summary lands.
@@ -1320,23 +1359,43 @@ function App({
   }, []);
 
   useInput((input, key) => {
-    // Calendar mode has its own keymap
-    if (calendarMode) {
-      if (input === "c" || key.escape || input === "q") {
-        setCalendarMode(false);
+    // Preview pager has its own keymap (TranscriptPreview useInput). Skip
+    // ours so we don't double-handle keys like Enter or Esc.
+    if (previewSession) {
+      return;
+    }
+
+    // Trends/analysis mode has its own keymap (calendar is embedded within)
+    if (trendsMode) {
+      if (input === "t" || key.escape || input === "q") {
+        setTrendsMode(false);
         return;
       }
       if (input === "m") {
-        setCalendarMetric((m) => nextMetric(m));
+        setTrendsMetric((m) => nextTrendsMetric(m));
         return;
       }
       if (input === "M") {
-        setCalendarMetric((m) => prevMetric(m));
+        setCalendarMetric((m) => nextMetric(m));
         return;
       }
-      if (input === "1") { setCalendarWeeks(13); return; }
-      if (input === "2") { setCalendarWeeks(26); return; }
-      if (input === "3") { setCalendarWeeks(52); return; }
+      // Period cycling
+      if (input === "1") {
+        const next = nextPeriod(periodIndex, -1);
+        if (next !== periodIndex) {
+          setPeriodIndex(next);
+          switchFilter(PERIOD_CYCLE[next]!);
+        }
+        return;
+      }
+      if (input === "3") {
+        const next = nextPeriod(periodIndex, 1);
+        if (next !== periodIndex) {
+          setPeriodIndex(next);
+          switchFilter(PERIOD_CYCLE[next]!);
+        }
+        return;
+      }
       return;
     }
 
@@ -1481,8 +1540,26 @@ function App({
       return;
     }
 
-    if (input === "c") {
-      openCalendar();
+    if (input === "t") {
+      setTrendsMode(true);
+      void loadCalendarData();
+      return;
+    }
+
+    if (input === "v") {
+      const row = rows[selectedIndex];
+      if (row?.kind === "session") {
+        setPreviewSession(row.session);
+      }
+      return;
+    }
+
+    if (input === "L") {
+      const idx = LAUNCHER_KINDS.indexOf(launcherKind);
+      const next = LAUNCHER_KINDS[(idx + 1) % LAUNCHER_KINDS.length]!;
+      setLauncherKind(next);
+      void saveConfig({ launcher: next });
+      setFlash(`launcher: ${next}`);
       return;
     }
 
@@ -1515,11 +1592,7 @@ function App({
       if (!row) return;
       if (row.kind === "session") {
         if (row.session.isActive) return;
-        exit();
-        setTimeout(() => {
-          resumeSession(row.session);
-          process.exit(0);
-        }, 50);
+        performLaunch(row.session);
       } else {
         // Enter on project: toggle collapse
         toggleCollapsed(row.project);
@@ -1554,23 +1627,36 @@ function App({
         batchLoading={batchLoading}
         summaryProgress={summaryProgress}
         spinner={spinner}
+        scopeLabel={herePath ? shortProjectName(herePath) : undefined}
       />
 
-      {calendarMode ? (
-        calendarLoading ? (
-          <Box paddingX={2} paddingY={1}>
-            <Text color={c(ACCENT)}>{spinner}</Text>
-            <Text color={c(MUTED)}> Scanning all sessions for calendar…</Text>
-          </Box>
-        ) : (
-          <CalendarHeatmap
-            byDay={calendarByDay}
-            metric={calendarMetric}
-            weeks={calendarWeeks}
-            width={termWidth}
-            height={listHeight}
-          />
-        )
+      {previewSession ? (
+        <TranscriptPreview
+          session={previewSession}
+          width={termWidth}
+          height={listHeight}
+          onResume={() => {
+            // Resume via the active launcher — inline exits Ink, tmux/workmux
+            // spawn and stay alive. performLaunch handles both.
+            const toResume = previewSession;
+            setPreviewSession(null);
+            performLaunch(toResume);
+          }}
+          onClose={() => setPreviewSession(null)}
+        />
+      ) : trendsMode ? (
+        <TrendsView
+          projects={projects}
+          metricsMap={metricsMap}
+          metric={trendsMetric}
+          width={termWidth}
+          height={listHeight}
+          from={filter.since}
+          to={filter.until}
+          calendarByDay={calendarByDay}
+          calendarMetric={calendarMetric}
+          calendarLoading={calendarLoading}
+        />
       ) : loading ? (
         <Box paddingX={2} paddingY={1}>
           <Text color={c(ACCENT)}>{spinner}</Text>
@@ -1625,7 +1711,7 @@ function App({
         totalCost={totalVisibleCost}
         visibleCount={visibleCount}
         totalCount={sessionCount}
-        hasHelp={showHelp}
+        flash={flash}
       />
     </Box>
   );
@@ -1638,9 +1724,17 @@ export function renderDashboard(
   filter: FilterOptions,
   since: string,
   sort: SortMode = "recent",
+  launcher: LauncherKind | null = null,
+  herePath?: string,
 ) {
   render(
-    <App initialFilter={filter} initialSince={since} initialSort={sort} />,
+    <App
+      initialFilter={filter}
+      initialSince={since}
+      initialSort={sort}
+      initialLauncher={launcher}
+      herePath={herePath}
+    />,
     { alternateScreen: true },
   );
 }

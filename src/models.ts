@@ -1,11 +1,6 @@
 import type { TokenUsage } from "./types.js";
-
-interface ModelCosts {
-  inputCostPerToken: number;
-  outputCostPerToken: number;
-  cacheWriteCostPerToken: number;
-  cacheReadCostPerToken: number;
-}
+import { loadPricingSync } from "./pricing.js";
+import type { ModelCosts } from "./pricing.js";
 
 const FALLBACK_PRICING: Record<string, ModelCosts> = {
   "claude-opus-4-6": {
@@ -72,18 +67,27 @@ function canonicalModelName(model: string): string {
   return name;
 }
 
+function lookupIn(
+  table: Record<string, ModelCosts>,
+  canonical: string,
+): ModelCosts | null {
+  if (table[canonical]) return table[canonical]!;
+  for (const [key, costs] of Object.entries(table)) {
+    if (canonical.startsWith(key) || key.startsWith(canonical)) return costs;
+  }
+  return null;
+}
+
 function findModelCosts(model: string): ModelCosts | null {
   const canonical = canonicalModelName(model);
 
-  // Exact match
-  if (FALLBACK_PRICING[canonical]) return FALLBACK_PRICING[canonical]!;
+  // Live pricing first — LiteLLM cache, populated at startup.
+  const live = loadPricingSync();
+  const livehit = lookupIn(live, canonical);
+  if (livehit) return livehit;
 
-  // Prefix match
-  for (const [key, costs] of Object.entries(FALLBACK_PRICING)) {
-    if (canonical.startsWith(key) || key.startsWith(canonical)) return costs;
-  }
-
-  return null;
+  // Fallback to the baked-in table.
+  return lookupIn(FALLBACK_PRICING, canonical);
 }
 
 export function calculateCost(model: string, usage: TokenUsage): number {
