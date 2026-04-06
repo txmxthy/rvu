@@ -43,6 +43,16 @@ function resolveCwd(session: Session): string {
   return homedir();
 }
 
+// Check if a Docker image exists locally.
+function imageExists(name: string): boolean {
+  try {
+    execSync(`docker image inspect ${name}`, { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // Check if a binary is on PATH.
 export function isInstalled(bin: string): boolean {
   try {
@@ -155,6 +165,16 @@ function launchSandbox(session: Session): LaunchResult {
       success: false,
       mode: "noop",
       error: "workmux not installed — run: rvu sandbox doctor",
+    };
+  }
+
+  // Check the sandbox image exists before attempting to launch
+  if (!imageExists("sandbox:latest")) {
+    debugLog("sandbox: image not found");
+    return {
+      success: false,
+      mode: "noop",
+      error: "sandbox image not built — run: rvu sandbox setup",
     };
   }
 
