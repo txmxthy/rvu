@@ -875,7 +875,7 @@ function HelpOverlay({ width, height }: { width: number; height: number }) {
     ["●", MUTED, "Plain-prose first message"],
     ["○", MUTED, "Empty session (no usable prompt)"],
     ["▸ / ▾", ACCENT, "Project collapsed / expanded"],
-    ["LIVE", SUCCESS, "Session active in the last 60s"],
+    ["LIVE", SUCCESS, "Session active — Enter forks the conversation"],
   ];
 
   const w = Math.min(72, Math.max(50, width - 8));
@@ -1064,18 +1064,24 @@ function App({
   const performLaunch = useCallback(
     (session: Session) => {
       const kind = launcherKind;
+      const fork = session.isActive;
+      setFlash(
+        fork
+          ? `session is live — forking (${kind})…`
+          : `launching (${kind})…`,
+      );
       if (kind === "inline") {
         exit();
         setTimeout(() => {
-          launchSession(session, "inline");
+          launchSession(session, "inline", { fork });
           process.exit(0);
         }, 50);
         return;
       }
-      const result = launchSession(session, kind);
+      const result = launchSession(session, kind, { fork });
       setFlash(
         result.error
-          ? `launcher error: ${result.error}`
+          ? `error: ${result.error}`
           : result.message ?? `launched (${kind})`,
       );
     },
@@ -1591,7 +1597,6 @@ function App({
       const row = rows[selectedIndex];
       if (!row) return;
       if (row.kind === "session") {
-        if (row.session.isActive) return;
         performLaunch(row.session);
       } else {
         // Enter on project: toggle collapse

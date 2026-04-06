@@ -63,12 +63,23 @@ export function isInstalled(bin: string): boolean {
   }
 }
 
+export interface LaunchOptions {
+  fork?: boolean;
+}
+
+function claudeArgs(sessionId: string, opts?: LaunchOptions): string[] {
+  const args = ["--resume", sessionId];
+  if (opts?.fork) args.push("--fork-session");
+  return args;
+}
+
 // Inline (legacy) — current behaviour. Blocks until claude exits.
-function launchInline(session: Session): LaunchResult {
+function launchInline(session: Session, opts?: LaunchOptions): LaunchResult {
   const cwd = resolveCwd(session);
-  debugLog(`inline: session=${session.sessionId} cwd=${cwd}`);
+  const args = claudeArgs(session.sessionId, opts);
+  debugLog(`inline: session=${session.sessionId} cwd=${cwd} fork=${!!opts?.fork}`);
   try {
-    execFileSync("claude", ["--resume", session.sessionId], {
+    execFileSync("claude", args, {
       stdio: "inherit",
       cwd,
     });
@@ -83,21 +94,20 @@ function launchInline(session: Session): LaunchResult {
 
 // tmux — spawn into a new window inside the current tmux session if we're
 // already inside tmux; otherwise start a fresh tmux session.
-function launchTmux(session: Session): LaunchResult {
+function launchTmux(session: Session, opts?: LaunchOptions): LaunchResult {
   const cwd = resolveCwd(session);
   const shortId = session.sessionId.slice(0, 8);
   const windowName = `claude:${shortId}`;
   const inTmux = Boolean(process.env.TMUX);
+  const cArgs = claudeArgs(session.sessionId, opts);
 
-  debugLog(`tmux: session=${session.sessionId} cwd=${cwd} inTmux=${inTmux}`);
+  debugLog(`tmux: session=${session.sessionId} cwd=${cwd} inTmux=${inTmux} fork=${!!opts?.fork}`);
 
   try {
     if (inTmux) {
-      // Pass claude as a direct command (not shell string) so tmux
-      // gives it a proper TTY.
       const args = [
         "new-window", "-c", cwd, "-n", windowName,
-        "claude", "--resume", session.sessionId,
+        "claude", ...cArgs,
       ];
       debugLog(`tmux: spawning tmux ${args.join(" ")}`);
       const child = spawn("tmux", args, { detached: true, stdio: "ignore" });
@@ -113,7 +123,7 @@ function launchTmux(session: Session): LaunchResult {
     const sessionName = `rvu-${shortId}`;
     const args = [
       "new-session", "-d", "-s", sessionName, "-c", cwd,
-      "claude", "--resume", session.sessionId,
+      "claude", ...cArgs,
     ];
     debugLog(`tmux: spawning detached tmux ${args.join(" ")}`);
     const child = spawn("tmux", args, { detached: true, stdio: "ignore" });
@@ -157,7 +167,7 @@ function findWorktree(projectPath: string): string | null {
 //   2. Otherwise → workmux sandbox run (ephemeral container)
 //
 // Requires: workmux on PATH.
-function launchSandbox(session: Session): LaunchResult {
+function launchSandbox(session: Session, opts?: LaunchOptions): LaunchResult {
   debugLog(`sandbox: checking workmux installed`);
   if (!isInstalled("workmux")) {
     debugLog("sandbox: workmux not found");
@@ -210,9 +220,10 @@ function launchSandbox(session: Session): LaunchResult {
   }
 
   // No existing worktree (or not in tmux) — ephemeral sandbox run
+  const cArgs = claudeArgs(id, opts);
   const workmuxArgs = [
     "sandbox", "run", cwd, "--",
-    "claude", "--resume", id, "--dangerously-skip-permissions",
+    "claude", ...cArgs, "--dangerously-skip-permissions",
   ];
 
   try {
@@ -254,13 +265,14 @@ function launchSandbox(session: Session): LaunchResult {
 export function launchSession(
   session: Session,
   kind: LauncherKind,
+  opts?: LaunchOptions,
 ): LaunchResult {
   switch (kind) {
     case "inline":
-      return launchInline(session);
+      return launchInline(session, opts);
     case "tmux":
-      return launchTmux(session);
+      return launchTmux(session, opts);
     case "sandbox":
-      return launchSandbox(session);
+      return launchSandbox(session, opts);
   }
 }
