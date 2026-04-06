@@ -6,11 +6,26 @@
 // - sandbox: workmux sandbox run with claude --resume (sandboxed container, rvu stays alive if in tmux)
 
 import { execFileSync, execSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, appendFileSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { Session } from "./types.js";
 import type { LauncherKind } from "./config.js";
+
+// Debug log — writes to ~/.rvu/launcher.log when RVU_DEBUG is set.
+// Append-only, timestamped, so you can tail -f it while rvu is running.
+function debugLog(msg: string): void {
+  if (!process.env.RVU_DEBUG) return;
+  const logDir = join(homedir(), ".rvu");
+  const logFile = join(logDir, "launcher.log");
+  try {
+    mkdirSync(logDir, { recursive: true });
+    const ts = new Date().toISOString();
+    appendFileSync(logFile, `[${ts}] ${msg}\n`);
+  } catch {
+    // non-fatal
+  }
+}
 
 export interface LaunchResult {
   success: boolean;
@@ -41,18 +56,18 @@ export function isInstalled(bin: string): boolean {
 // Inline (legacy) — current behaviour. Blocks until claude exits.
 function launchInline(session: Session): LaunchResult {
   const cwd = resolveCwd(session);
+  debugLog(`inline: session=${session.sessionId} cwd=${cwd}`);
   try {
     execFileSync("claude", ["--resume", session.sessionId], {
       stdio: "inherit",
       cwd,
     });
+    debugLog("inline: claude exited successfully");
     return { success: true, mode: "inline" };
   } catch (err) {
-    return {
-      success: false,
-      mode: "inline",
-      error: err instanceof Error ? err.message : "unknown error",
-    };
+    const msg = err instanceof Error ? err.message : "unknown error";
+    debugLog(`inline: error — ${msg}`);
+    return { success: false, mode: "inline", error: msg };
   }
 }
 
@@ -62,16 +77,22 @@ function launchTmux(session: Session): LaunchResult {
   const cwd = resolveCwd(session);
   const shortId = session.sessionId.slice(0, 8);
   const windowName = `claude:${shortId}`;
-  const claudeCmd = ["claude", "--resume", session.sessionId].join(" ");
   const inTmux = Boolean(process.env.TMUX);
+
+  debugLog(`tmux: session=${session.sessionId} cwd=${cwd} inTmux=${inTmux}`);
 
   try {
     if (inTmux) {
-      spawn(
-        "tmux",
-        ["new-window", "-c", cwd, "-n", windowName, claudeCmd],
-        { detached: true, stdio: "ignore" },
-      ).unref();
+      // Pass claude as a direct command (not shell string) so tmux
+      // gives it a proper TTY.
+      const args = [
+        "new-window", "-c", cwd, "-n", windowName,
+        "claude", "--resume", session.sessionId,
+      ];
+      debugLog(`tmux: spawning tmux ${args.join(" ")}`);
+      const child = spawn("tmux", args, { detached: true, stdio: "ignore" });
+      child.on("error", (e) => debugLog(`tmux: spawn error — ${e.message}`));
+      child.unref();
       return {
         success: true,
         mode: "spawned",
@@ -80,22 +101,23 @@ function launchTmux(session: Session): LaunchResult {
     }
 
     const sessionName = `rvu-${shortId}`;
-    spawn(
-      "tmux",
-      ["new-session", "-d", "-s", sessionName, "-c", cwd, claudeCmd],
-      { detached: true, stdio: "ignore" },
-    ).unref();
+    const args = [
+      "new-session", "-d", "-s", sessionName, "-c", cwd,
+      "claude", "--resume", session.sessionId,
+    ];
+    debugLog(`tmux: spawning detached tmux ${args.join(" ")}`);
+    const child = spawn("tmux", args, { detached: true, stdio: "ignore" });
+    child.on("error", (e) => debugLog(`tmux: spawn error — ${e.message}`));
+    child.unref();
     return {
       success: true,
       mode: "spawned",
       message: `Started detached tmux session ${sessionName} — attach with: tmux attach -t ${sessionName}`,
     };
   } catch (err) {
-    return {
-      success: false,
-      mode: "spawned",
-      error: err instanceof Error ? err.message : "tmux spawn failed",
-    };
+    const msg = err instanceof Error ? err.message : "tmux spawn failed";
+    debugLog(`tmux: error — ${msg}`);
+    return { success: false, mode: "spawned", error: msg };
   }
 }
 
@@ -126,7 +148,9 @@ function findWorktree(projectPath: string): string | null {
 //
 // Requires: workmux on PATH.
 function launchSandbox(session: Session): LaunchResult {
+  debugLog(`sandbox: checking workmux installed`);
   if (!isInstalled("workmux")) {
+    debugLog("sandbox: workmux not found");
     return {
       success: false,
       mode: "noop",
@@ -139,21 +163,28 @@ function launchSandbox(session: Session): LaunchResult {
   const shortId = id.slice(0, 8);
   const inTmux = Boolean(process.env.TMUX);
 
+  debugLog(`sandbox: session=${id} cwd=${cwd} inTmux=${inTmux}`);
+
   // Check for an existing worktree we can reconnect to
   const worktree = findWorktree(cwd);
+  debugLog(`sandbox: worktree=${worktree ?? "none"}`);
   if (worktree && inTmux) {
     try {
-      spawn(
+      debugLog(`sandbox: opening existing worktree ${worktree}`);
+      const child = spawn(
         "workmux",
         ["open", worktree],
         { cwd, detached: true, stdio: "ignore" },
-      ).unref();
+      );
+      child.on("error", (e) => debugLog(`sandbox: workmux open error — ${e.message}`));
+      child.unref();
       return {
         success: true,
         mode: "spawned",
         message: `Opened existing worktree: ${worktree}`,
       };
-    } catch {
+    } catch (e) {
+      debugLog(`sandbox: workmux open failed, falling through — ${e}`);
       // Fall through to ephemeral
     }
   }
@@ -166,12 +197,17 @@ function launchSandbox(session: Session): LaunchResult {
 
   try {
     if (inTmux) {
-      const cmd = `workmux ${workmuxArgs.map((a) => `'${a}'`).join(" ")}`;
-      spawn(
-        "tmux",
-        ["new-window", "-c", cwd, "-n", `sandbox:${shortId}`, cmd],
-        { detached: true, stdio: "ignore" },
-      ).unref();
+      // Use tmux split/respawn to run workmux directly (no sh -c wrapper)
+      // so it gets a proper TTY. tmux new-window with a command string goes
+      // through sh -c which doesn't allocate a TTY for docker.
+      const tmuxArgs = [
+        "new-window", "-c", cwd, "-n", `sandbox:${shortId}`,
+        "workmux", ...workmuxArgs,
+      ];
+      debugLog(`sandbox: tmux ${tmuxArgs.join(" ")}`);
+      const child = spawn("tmux", tmuxArgs, { detached: true, stdio: "ignore" });
+      child.on("error", (e) => debugLog(`sandbox: tmux spawn error — ${e.message}`));
+      child.unref();
       return {
         success: true,
         mode: "spawned",
@@ -180,14 +216,18 @@ function launchSandbox(session: Session): LaunchResult {
     }
 
     // Not in tmux — take over terminal
-    spawnSync("workmux", workmuxArgs, { cwd, stdio: "inherit" });
+    debugLog(`sandbox: inline spawnSync workmux ${workmuxArgs.join(" ")}`);
+    const result = spawnSync("workmux", workmuxArgs, { cwd, stdio: "inherit" });
+    debugLog(`sandbox: spawnSync exited status=${result.status} signal=${result.signal}`);
+    if (result.error) {
+      debugLog(`sandbox: spawnSync error — ${result.error.message}`);
+      return { success: false, mode: "inline", error: result.error.message };
+    }
     return { success: true, mode: "inline" };
   } catch (err) {
-    return {
-      success: false,
-      mode: "spawned",
-      error: err instanceof Error ? err.message : "sandbox spawn failed",
-    };
+    const msg = err instanceof Error ? err.message : "sandbox spawn failed";
+    debugLog(`sandbox: error — ${msg}`);
+    return { success: false, mode: "spawned", error: msg };
   }
 }
 
