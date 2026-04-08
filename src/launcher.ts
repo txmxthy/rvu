@@ -1,9 +1,13 @@
 // Resume-dispatch: how does "Enter" on a session open it?
 //
-// Three modes:
-// - inline:  exec claude --resume in-place (rvu exits, claude gets TTY)
-// - tmux:    new tmux window with claude --resume (rvu stays alive)
-// - sandbox: workmux sandbox run with claude --resume (sandboxed container, rvu stays alive if in tmux)
+// Launcher modes (how the window opens):
+//   inline  — exec claude --resume in-place (rvu exits, claude gets TTY)
+//   tmux    — new tmux window with claude --resume (rvu stays alive)
+//   workmux — workmux add/open (worktree + split panes, rvu stays alive)
+//
+// Sandbox (orthogonal, only applies to workmux):
+//   off — workmux runs on host
+//   on  — workmux add --sandbox (runs in Docker container)
 
 import { execFileSync, execSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, appendFileSync, mkdirSync } from "node:fs";
@@ -13,7 +17,6 @@ import type { Session } from "./types.js";
 import type { LauncherKind } from "./config.js";
 
 // Debug log — writes to ~/.rvu/launcher.log when RVU_DEBUG is set.
-// Append-only, timestamped, so you can tail -f it while rvu is running.
 function debugLog(msg: string): void {
   if (!process.env.RVU_DEBUG) return;
   const logDir = join(homedir(), ".rvu");
@@ -29,12 +32,14 @@ function debugLog(msg: string): void {
 
 export interface LaunchResult {
   success: boolean;
-  // "inline" means the caller should exit rvu (claude has taken the TTY).
-  // "spawned" means the launcher opened elsewhere; rvu can stay running.
-  // "noop" means we did nothing meaningful (e.g. missing prerequisite).
   mode: "inline" | "spawned" | "noop";
   message?: string;
   error?: string;
+}
+
+export interface LaunchOptions {
+  fork?: boolean;
+  sandbox?: boolean;
 }
 
 function resolveCwd(session: Session): string {
@@ -43,7 +48,6 @@ function resolveCwd(session: Session): string {
   return homedir();
 }
 
-// Check if a Docker image exists locally.
 function imageExists(name: string): boolean {
   try {
     execSync(`docker image inspect ${name}`, { stdio: "ignore" });
@@ -53,7 +57,6 @@ function imageExists(name: string): boolean {
   }
 }
 
-// Check if a binary is on PATH.
 export function isInstalled(bin: string): boolean {
   try {
     execSync(`which ${bin}`, { stdio: "ignore" });
@@ -63,26 +66,40 @@ export function isInstalled(bin: string): boolean {
   }
 }
 
-export interface LaunchOptions {
-  fork?: boolean;
-}
-
 function claudeArgs(sessionId: string, opts?: LaunchOptions): string[] {
   const args = ["--resume", sessionId];
   if (opts?.fork) args.push("--fork-session");
   return args;
 }
 
-// Inline (legacy) — current behaviour. Blocks until claude exits.
+// Find an existing worktree for a project path.
+// workmux stores worktrees at <project>__worktrees/<branch>/
+function findWorktree(projectPath: string): string | null {
+  const projectName = basename(projectPath);
+  const worktreeDir = join(dirname(projectPath), `${projectName}__worktrees`);
+  if (!existsSync(worktreeDir)) return null;
+
+  try {
+    const entries = readdirSync(worktreeDir, { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .map((e) => e.name);
+    if (entries.length === 0) return null;
+    return entries[0]!;
+  } catch {
+    return null;
+  }
+}
+
+// ============================================================================
+// Inline — blocks terminal, rvu exits
+// ============================================================================
+
 function launchInline(session: Session, opts?: LaunchOptions): LaunchResult {
   const cwd = resolveCwd(session);
   const args = claudeArgs(session.sessionId, opts);
   debugLog(`inline: session=${session.sessionId} cwd=${cwd} fork=${!!opts?.fork}`);
   try {
-    execFileSync("claude", args, {
-      stdio: "inherit",
-      cwd,
-    });
+    execFileSync("claude", args, { stdio: "inherit", cwd });
     debugLog("inline: claude exited successfully");
     return { success: true, mode: "inline" };
   } catch (err) {
@@ -92,8 +109,10 @@ function launchInline(session: Session, opts?: LaunchOptions): LaunchResult {
   }
 }
 
-// tmux — spawn into a new window inside the current tmux session if we're
-// already inside tmux; otherwise start a fresh tmux session.
+// ============================================================================
+// tmux — new window, just claude, no worktree
+// ============================================================================
+
 function launchTmux(session: Session, opts?: LaunchOptions): LaunchResult {
   const cwd = resolveCwd(session);
   const shortId = session.sessionId.slice(0, 8);
@@ -101,7 +120,7 @@ function launchTmux(session: Session, opts?: LaunchOptions): LaunchResult {
   const inTmux = Boolean(process.env.TMUX);
   const cArgs = claudeArgs(session.sessionId, opts);
 
-  debugLog(`tmux: session=${session.sessionId} cwd=${cwd} inTmux=${inTmux} fork=${!!opts?.fork}`);
+  debugLog(`tmux: session=${session.sessionId} cwd=${cwd} inTmux=${inTmux}`);
 
   try {
     if (inTmux) {
@@ -113,11 +132,7 @@ function launchTmux(session: Session, opts?: LaunchOptions): LaunchResult {
       const child = spawn("tmux", args, { detached: true, stdio: "ignore" });
       child.on("error", (e) => debugLog(`tmux: spawn error — ${e.message}`));
       child.unref();
-      return {
-        success: true,
-        mode: "spawned",
-        message: `Opened tmux window ${windowName}`,
-      };
+      return { success: true, mode: "spawned", message: `Opened tmux window ${windowName}` };
     }
 
     const sessionName = `rvu-${shortId}`;
@@ -141,126 +156,62 @@ function launchTmux(session: Session, opts?: LaunchOptions): LaunchResult {
   }
 }
 
-// Find an existing worktree for a project path.
-// workmux stores worktrees at <project>__worktrees/<branch>/
-function findWorktree(projectPath: string): string | null {
-  const projectName = basename(projectPath);
-  const worktreeDir = join(dirname(projectPath), `${projectName}__worktrees`);
-  if (!existsSync(worktreeDir)) return null;
+// ============================================================================
+// workmux — proper worktree + split panes, optionally sandboxed
+// ============================================================================
 
-  try {
-    const entries = readdirSync(worktreeDir, { withFileTypes: true })
-      .filter((e) => e.isDirectory())
-      .map((e) => e.name);
-    if (entries.length === 0) return null;
-    // Return the first worktree found — workmux open will attach to it
-    return entries[0]!;
-  } catch {
-    return null;
-  }
-}
+function launchWorkmux(session: Session, opts?: LaunchOptions): LaunchResult {
+  const sandbox = opts?.sandbox ?? false;
 
-// sandbox — resume inside a sandboxed container via workmux.
-//
-// Smart fallback:
-//   1. If an existing worktree exists for this project → workmux open (reconnect)
-//   2. Otherwise → workmux sandbox run (ephemeral container)
-//
-// Requires: workmux on PATH.
-function launchSandbox(session: Session, opts?: LaunchOptions): LaunchResult {
-  debugLog(`sandbox: checking workmux installed`);
+  debugLog(`workmux: checking prerequisites (sandbox=${sandbox})`);
   if (!isInstalled("workmux")) {
-    debugLog("sandbox: workmux not found");
-    return {
-      success: false,
-      mode: "noop",
-      error: "workmux not installed — run: rvu sandbox doctor",
-    };
+    return { success: false, mode: "noop", error: "workmux not installed — github.com/raine/workmux" };
   }
-
-  // Check the sandbox image exists before attempting to launch
-  if (!imageExists("sandbox:latest")) {
-    debugLog("sandbox: image not found");
-    return {
-      success: false,
-      mode: "noop",
-      error: "sandbox image not built — run: rvu sandbox setup",
-    };
+  if (!Boolean(process.env.TMUX)) {
+    return { success: false, mode: "noop", error: "workmux requires tmux" };
+  }
+  if (sandbox && !imageExists("sandbox:latest")) {
+    return { success: false, mode: "noop", error: "sandbox image not built — run: rvu sandbox setup" };
   }
 
   const cwd = resolveCwd(session);
   const id = session.sessionId;
   const shortId = id.slice(0, 8);
-  const inTmux = Boolean(process.env.TMUX);
-
-  debugLog(`sandbox: session=${id} cwd=${cwd} inTmux=${inTmux}`);
-
-  // Check for an existing worktree we can reconnect to
-  const worktree = findWorktree(cwd);
-  debugLog(`sandbox: worktree=${worktree ?? "none"}`);
-  if (worktree && inTmux) {
-    try {
-      debugLog(`sandbox: opening existing worktree ${worktree}`);
-      const child = spawn(
-        "workmux",
-        ["open", worktree],
-        { cwd, detached: true, stdio: "ignore" },
-      );
-      child.on("error", (e) => debugLog(`sandbox: workmux open error — ${e.message}`));
-      child.unref();
-      return {
-        success: true,
-        mode: "spawned",
-        message: `Opened existing worktree: ${worktree}`,
-      };
-    } catch (e) {
-      debugLog(`sandbox: workmux open failed, falling through — ${e}`);
-      // Fall through to ephemeral
-    }
-  }
-
-  // No existing worktree (or not in tmux) — ephemeral sandbox run
   const cArgs = claudeArgs(id, opts);
-  const workmuxArgs = [
-    "sandbox", "run", cwd, "--",
-    "claude", ...cArgs, "--dangerously-skip-permissions",
-  ];
+  const resumeCmd = `claude ${cArgs.join(" ")}`;
 
-  try {
-    if (inTmux) {
-      // Use tmux split/respawn to run workmux directly (no sh -c wrapper)
-      // so it gets a proper TTY. tmux new-window with a command string goes
-      // through sh -c which doesn't allocate a TTY for docker.
-      const tmuxArgs = [
-        "new-window", "-c", cwd, "-n", `sandbox:${shortId}`,
-        "workmux", ...workmuxArgs,
-      ];
-      debugLog(`sandbox: tmux ${tmuxArgs.join(" ")}`);
-      const child = spawn("tmux", tmuxArgs, { detached: true, stdio: "ignore" });
-      child.on("error", (e) => debugLog(`sandbox: tmux spawn error — ${e.message}`));
-      child.unref();
-      return {
-        success: true,
-        mode: "spawned",
-        message: `Sandboxed session in tmux window sandbox:${shortId}`,
-      };
-    }
+  debugLog(`workmux: session=${id} cwd=${cwd} sandbox=${sandbox}`);
 
-    // Not in tmux — take over terminal
-    debugLog(`sandbox: inline spawnSync workmux ${workmuxArgs.join(" ")}`);
-    const result = spawnSync("workmux", workmuxArgs, { cwd, stdio: "inherit" });
-    debugLog(`sandbox: spawnSync exited status=${result.status} signal=${result.signal}`);
-    if (result.error) {
-      debugLog(`sandbox: spawnSync error — ${result.error.message}`);
-      return { success: false, mode: "inline", error: result.error.message };
-    }
-    return { success: true, mode: "inline" };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "sandbox spawn failed";
-    debugLog(`sandbox: error — ${msg}`);
-    return { success: false, mode: "spawned", error: msg };
+  // Try to reconnect to an existing worktree
+  const worktree = findWorktree(cwd);
+  debugLog(`workmux: existing worktree=${worktree ?? "none"}`);
+
+  if (worktree) {
+    const openArgs = ["open", worktree, "--continue"];
+    debugLog(`workmux: opening existing worktree: workmux ${openArgs.join(" ")}`);
+    const child = spawn("workmux", openArgs, { cwd, detached: true, stdio: "ignore" });
+    child.on("error", (e) => debugLog(`workmux: open error — ${e.message}`));
+    child.unref();
+    return { success: true, mode: "spawned", message: `Reopened worktree: ${worktree}` };
   }
+
+  // No existing worktree — create one with workmux add
+  const addArgs = ["add", "--auto-name", "-p", resumeCmd];
+  if (sandbox) addArgs.push("--sandbox");
+  debugLog(`workmux: creating worktree: workmux ${addArgs.join(" ")}`);
+  const child = spawn("workmux", addArgs, { cwd, detached: true, stdio: "ignore" });
+  child.on("error", (e) => debugLog(`workmux: add error — ${e.message}`));
+  child.unref();
+  return {
+    success: true,
+    mode: "spawned",
+    message: `Created worktree${sandbox ? " (sandboxed)" : ""} for ${shortId}`,
+  };
 }
+
+// ============================================================================
+// Dispatch
+// ============================================================================
 
 export function launchSession(
   session: Session,
@@ -272,7 +223,7 @@ export function launchSession(
       return launchInline(session, opts);
     case "tmux":
       return launchTmux(session, opts);
-    case "sandbox":
-      return launchSandbox(session, opts);
+    case "workmux":
+      return launchWorkmux(session, opts);
   }
 }

@@ -56,7 +56,7 @@ import { sortProjects, nextSortMode, SORT_LABELS } from "./sort.js";
 import type { SortMode } from "./sort.js";
 import { launchSession } from "./launcher.js";
 import type { LauncherKind } from "./config.js";
-import { getConfig, saveConfig, LAUNCHER_KINDS } from "./config.js";
+import { getConfig, saveConfig, LAUNCHER_DISPLAY } from "./config.js";
 import { summarizeBatch } from "./summaries.js";
 import { Sparkline } from "./charts.js";
 import { TrendsView, nextTrendsMetric } from "./trends.js";
@@ -857,7 +857,7 @@ function HelpOverlay({ width, height }: { width: number; height: number }) {
     ["v", "preview session transcript (Enter to resume)"],
     ["T", "toggle show empty/ghost sessions"],
     ["M", "load metrics for visible sessions"],
-    ["L", "cycle launcher mode (inline → tmux → sandbox)"],
+    ["L", "cycle launcher (inline → tmux → workmux → workmux sandbox)"],
     ["S", "generate summaries (spawns claude -p)"],
     ["1 / 3", "step period shorter / longer (today → 7d → 30d → 3m → 6m → 1y → all)"],
     ["2", "reset period to 7 days"],
@@ -1037,15 +1037,17 @@ function App({
   const [pendingG, setPendingG] = useState(false);
   const [pendingZ, setPendingZ] = useState(false);
   const [launcherKind, setLauncherKind] = useState<LauncherKind>("inline");
+  const [sandboxEnabled, setSandboxEnabled] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
 
-  // Resolve the active launcher (CLI override → config → "inline")
+  // Resolve the active launcher + sandbox (CLI override → config → defaults)
   useEffect(() => {
     let cancelled = false;
     (async () => {
       const cfg = await getConfig();
       if (cancelled) return;
       setLauncherKind(initialLauncher ?? cfg.launcher ?? "inline");
+      setSandboxEnabled(cfg.sandbox ?? false);
     })();
     return () => {
       cancelled = true;
@@ -1061,14 +1063,21 @@ function App({
 
   // Dispatch resume via the configured launcher. inline exits Ink so claude
   // takes the TTY; tmux/workmux spawn detached and we stay alive.
+  // Display label for the current launcher+sandbox combo
+  const launcherLabel = launcherKind === "workmux" && sandboxEnabled
+    ? "workmux sandbox"
+    : launcherKind;
+
   const performLaunch = useCallback(
     (session: Session) => {
       const kind = launcherKind;
       const fork = session.isActive;
+      const sandbox = sandboxEnabled && kind === "workmux";
+      const label = sandbox ? "workmux sandbox" : kind;
       setFlash(
         fork
-          ? `session is live — forking (${kind})…`
-          : `launching (${kind})…`,
+          ? `session is live — forking (${label})…`
+          : `launching (${label})…`,
       );
       if (kind === "inline") {
         exit();
@@ -1078,14 +1087,14 @@ function App({
         }, 50);
         return;
       }
-      const result = launchSession(session, kind, { fork });
+      const result = launchSession(session, kind, { fork, sandbox });
       setFlash(
         result.error
           ? `error: ${result.error}`
-          : result.message ?? `launched (${kind})`,
+          : result.message ?? `launched (${label})`,
       );
     },
-    [launcherKind, exit],
+    [launcherKind, sandboxEnabled, exit],
   );
 
   const metricsMap = useMemo(() => {
@@ -1561,11 +1570,16 @@ function App({
     }
 
     if (input === "L") {
-      const idx = LAUNCHER_KINDS.indexOf(launcherKind);
-      const next = LAUNCHER_KINDS[(idx + 1) % LAUNCHER_KINDS.length]!;
-      setLauncherKind(next);
-      void saveConfig({ launcher: next });
-      setFlash(`launcher: ${next}`);
+      // Cycle: inline → tmux → workmux → workmux sandbox → inline
+      const currentIdx = LAUNCHER_DISPLAY.findIndex(
+        (d) => d.launcher === launcherKind && d.sandbox === sandboxEnabled,
+      );
+      const nextIdx = (currentIdx + 1) % LAUNCHER_DISPLAY.length;
+      const next = LAUNCHER_DISPLAY[nextIdx]!;
+      setLauncherKind(next.launcher);
+      setSandboxEnabled(next.sandbox);
+      void saveConfig({ launcher: next.launcher, sandbox: next.sandbox });
+      setFlash(`launcher: ${next.label}`);
       return;
     }
 

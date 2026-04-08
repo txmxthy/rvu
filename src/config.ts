@@ -2,18 +2,28 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { homedir } from "node:os";
 
-export type LauncherKind = "inline" | "tmux" | "sandbox";
+export type LauncherKind = "inline" | "tmux" | "workmux";
 
-export const LAUNCHER_KINDS: LauncherKind[] = ["inline", "tmux", "sandbox"];
+export const LAUNCHER_KINDS: LauncherKind[] = ["inline", "tmux", "workmux"];
+
+// Display names for the L-key cycle (4 visible modes, mapped to launcher + sandbox bool).
+export const LAUNCHER_DISPLAY: Array<{ launcher: LauncherKind; sandbox: boolean; label: string }> = [
+  { launcher: "inline",  sandbox: false, label: "inline" },
+  { launcher: "tmux",    sandbox: false, label: "tmux" },
+  { launcher: "workmux", sandbox: false, label: "workmux" },
+  { launcher: "workmux", sandbox: true,  label: "workmux sandbox" },
+];
 
 export interface Config {
   version: 1;
   currency?: string; // ISO 4217 code; undefined = auto-detect
   // How resume opens the session.
-  // - inline: exec claude --resume in-place (rvu exits)
-  // - tmux:   open a new tmux window; rvu stays alive
-  // - sandbox: resume in a sandboxed container via workmux
+  // - inline:  exec claude --resume in-place (rvu exits)
+  // - tmux:    open a new tmux window; rvu stays alive
+  // - workmux: workmux add/open (worktree + split panes)
   launcher?: LauncherKind;
+  // When true and launcher=workmux, runs inside a Docker container.
+  sandbox?: boolean;
 }
 
 function rvuDir(): string {

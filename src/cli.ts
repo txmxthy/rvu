@@ -7,7 +7,7 @@ import type { FilterOptions } from "./types.js";
 import type { SortMode } from "./sort.js";
 import { SORT_MODES } from "./sort.js";
 import { summarizeBatch, getSummaryCachePath } from "./summaries.js";
-import { getConfig, saveConfig, configPath, LAUNCHER_KINDS } from "./config.js";
+import { getConfig, saveConfig, configPath, LAUNCHER_KINDS, LAUNCHER_DISPLAY } from "./config.js";
 import type { LauncherKind } from "./config.js";
 import { computeOverview } from "./aggregation.js";
 import { enrichSession, getSessionMetricsCache } from "./enricher.js";
@@ -81,7 +81,7 @@ const program = new Command()
   .option("--currency <code>", "Override active currency (ISO 4217, e.g. GBP)")
   .option(
     "--launcher <kind>",
-    `Override launcher for this run: ${LAUNCHER_KINDS.join(" | ")}`,
+    `Override launcher for this run: ${LAUNCHER_DISPLAY.map((d) => d.label).join(" | ")}`,
   )
   .option("--here", "Scope to sessions from current directory");
 
@@ -96,13 +96,17 @@ program.hook("preAction", async (thisCommand) => {
   await Promise.all([initCurrency(opts.currency), getLivePricing()]);
   if (opts.here) globalHere = true;
   if (opts.launcher) {
-    const kind = opts.launcher.toLowerCase();
-    if ((LAUNCHER_KINDS as string[]).includes(kind)) {
-      launcherOverride = kind as LauncherKind;
+    const raw = opts.launcher.toLowerCase().replace("-", " ");
+    const match = LAUNCHER_DISPLAY.find((d) => d.label === raw);
+    if (match) {
+      launcherOverride = match.launcher;
+      // sandbox override will be picked up from config if set via `rvu launcher`
+    } else if ((LAUNCHER_KINDS as string[]).includes(raw)) {
+      launcherOverride = raw as LauncherKind;
     } else {
       console.error(
         chalk.red(
-          `Unknown launcher: ${opts.launcher}. Valid: ${LAUNCHER_KINDS.join(", ")}`,
+          `Unknown launcher: ${opts.launcher}. Valid: ${LAUNCHER_DISPLAY.map((d) => d.label).join(", ")}`,
         ),
       );
       process.exit(1);
@@ -447,44 +451,47 @@ program
 program
   .command("launcher [kind]")
   .description(
-    `Show or set how Enter opens a session. Valid: ${LAUNCHER_KINDS.join(" | ")}`,
+    `Show or set how Enter opens a session. Valid: ${LAUNCHER_DISPLAY.map((d) => d.label).join(", ")}`,
   )
   .option("--reset", "Clear override and revert to default (inline)")
   .action(async (kind: string | undefined, opts: { reset?: boolean }) => {
     const cfg = await getConfig();
 
     if (opts.reset) {
-      await saveConfig({ launcher: null });
+      await saveConfig({ launcher: null, sandbox: null });
       console.log(chalk.dim("Cleared launcher override. Default: ") + chalk.bold("inline"));
       return;
     }
 
     if (kind) {
-      const lower = kind.toLowerCase();
-      if (!(LAUNCHER_KINDS as string[]).includes(lower)) {
+      // Accept "workmux-sandbox" or "workmux sandbox" or plain launcher names
+      const raw = kind.toLowerCase().replace("-", " ");
+      const match = LAUNCHER_DISPLAY.find((d) => d.label === raw);
+      if (match) {
+        await saveConfig({ launcher: match.launcher, sandbox: match.sandbox });
+        console.log(chalk.dim("Launcher set to ") + chalk.bold(match.label));
+        if (match.sandbox) {
+          console.log(chalk.dim("Sessions will resume in a sandboxed container via workmux."));
+          console.log(chalk.dim("Run 'rvu sandbox doctor' to verify prerequisites."));
+        }
+      } else if ((LAUNCHER_KINDS as string[]).includes(raw)) {
+        await saveConfig({ launcher: raw as LauncherKind });
+        console.log(chalk.dim("Launcher set to ") + chalk.bold(raw));
+      } else {
         console.error(
-          chalk.red(`Unknown launcher: ${kind}. Valid: ${LAUNCHER_KINDS.join(", ")}`),
+          chalk.red(`Unknown launcher: ${kind}. Valid: ${LAUNCHER_DISPLAY.map((d) => d.label).join(", ")}`),
         );
         process.exit(1);
-      }
-      await saveConfig({ launcher: lower as LauncherKind });
-      console.log(chalk.dim("Launcher set to ") + chalk.bold(lower));
-      if (lower === "sandbox") {
-        console.log(
-          chalk.dim("Sessions will resume inside a sandboxed container via workmux."),
-        );
-        console.log(
-          chalk.dim("Run 'rvu sandbox doctor' to verify prerequisites."),
-        );
       }
       console.log(chalk.dim(`Config: ${configPath()}`));
       return;
     }
 
     // Show current
-    const active = cfg.launcher ?? "inline";
+    const launcher = cfg.launcher ?? "inline";
+    const label = launcher === "workmux" && cfg.sandbox ? "workmux sandbox" : launcher;
     const source = cfg.launcher ? "override" : "default";
-    console.log(chalk.bold(active) + chalk.dim(` (${source})`));
+    console.log(chalk.bold(label) + chalk.dim(` (${source})`));
     console.log(chalk.dim(`Config: ${configPath()}`));
   });
 
