@@ -59,6 +59,7 @@ import type { LauncherKind } from "./config.js";
 import { getConfig, saveConfig, LAUNCHER_DISPLAY } from "./config.js";
 import { summarizeBatch } from "./summaries.js";
 import { Sparkline } from "./charts.js";
+import { sanitizeProjects } from "./demo.js";
 import { TrendsView, nextTrendsMetric } from "./trends.js";
 import type { TrendsMetric } from "./trends.js";
 import { TranscriptPreview } from "./preview.js";
@@ -1005,12 +1006,14 @@ function App({
   initialSort,
   initialLauncher,
   herePath,
+  demo,
 }: {
   initialFilter: FilterOptions;
   initialSince: string;
   initialSort: SortMode;
   initialLauncher?: LauncherKind | null;
   herePath?: string;
+  demo?: boolean;
 }) {
   const { exit } = useApp();
   const { width: termWidth, height: rawHeight } = useTerminalSize();
@@ -1169,7 +1172,8 @@ function App({
   useEffect(() => {
     setLoading(true);
     scanAllSessions(filter).then((scanned) => {
-      const p = herePath ? filterByHere(scanned, herePath) : scanned;
+      let p = herePath ? filterByHere(scanned, herePath) : scanned;
+      if (demo) p = sanitizeProjects(p);
       setRawProjects(p);
 
       // Start with every project collapsed — scan the tree, expand what you want
@@ -1766,6 +1770,7 @@ export function renderDashboard(
   sort: SortMode = "recent",
   launcher: LauncherKind | null = null,
   herePath?: string,
+  demo?: boolean,
 ) {
   render(
     <App
@@ -1773,6 +1778,7 @@ export function renderDashboard(
       initialSince={since}
       initialSort={sort}
       initialLauncher={launcher}
+      demo={demo}
       herePath={herePath}
     />,
     { alternateScreen: true },

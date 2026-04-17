@@ -27,6 +27,7 @@ import {
   sandboxDestroy,
 } from "./sandbox.js";
 import { setCurrencySnapshot, getCurrencyCode } from "./format.js";
+import { sanitizeProjects } from "./demo.js";
 import { getLivePricing } from "./pricing.js";
 
 // Initialise the currency snapshot before any command runs, allowing
@@ -69,6 +70,8 @@ function parseSort(s: string | undefined): SortMode {
 let launcherOverride: LauncherKind | null = null;
 // Global --here flag (set in preAction from global opts or subcommand opts).
 let globalHere = false;
+// Global --demo flag.
+let globalDemo = false;
 
 export function getLauncherOverride(): LauncherKind | null {
   return launcherOverride;
@@ -83,7 +86,8 @@ const program = new Command()
     "--launcher <kind>",
     `Override launcher for this run: ${LAUNCHER_DISPLAY.map((d) => d.label).join(" | ")}`,
   )
-  .option("--here", "Scope to sessions from current directory");
+  .option("--here", "Scope to sessions from current directory")
+  .option("--demo", "Sanitize all names/paths for screenshots");
 
 // Load currency + live pricing exactly once, before any command runs.
 // Pricing fetch is fire-and-forget-safe (fallback table handles failure).
@@ -92,9 +96,11 @@ program.hook("preAction", async (thisCommand) => {
     currency?: string;
     launcher?: string;
     here?: boolean;
+    demo?: boolean;
   };
   await Promise.all([initCurrency(opts.currency), getLivePricing()]);
   if (opts.here) globalHere = true;
+  if (opts.demo) globalDemo = true;
   if (opts.launcher) {
     const raw = opts.launcher.toLowerCase().replace("-", " ");
     const match = LAUNCHER_DISPLAY.find((d) => d.label === raw);
@@ -128,10 +134,11 @@ program
     const sort = parseSort(opts.sort);
     const herePath = (opts.here || globalHere) ? process.cwd() : undefined;
     if (process.stdout.isTTY) {
-      renderDashboard(filter, sinceLabel, sort, getLauncherOverride(), herePath);
+      renderDashboard(filter, sinceLabel, sort, getLauncherOverride(), herePath, globalDemo);
     } else {
       let projects = await scanAllSessions(filter);
       if (herePath) projects = filterByHere(projects, herePath);
+      if (globalDemo) projects = sanitizeProjects(projects);
       console.log(JSON.stringify(flattenSessions(projects), null, 2));
     }
   });
@@ -154,7 +161,7 @@ for (const [name, since] of [
       const sort = parseSort(opts.sort);
       const herePath = (opts.here || globalHere) ? process.cwd() : undefined;
       if (process.stdout.isTTY) {
-        renderDashboard(filter, sinceLabel, sort, getLauncherOverride(), herePath);
+        renderDashboard(filter, sinceLabel, sort, getLauncherOverride(), herePath, globalDemo);
       } else {
         let projects = await scanAllSessions(filter);
         if (herePath) projects = filterByHere(projects, herePath);
