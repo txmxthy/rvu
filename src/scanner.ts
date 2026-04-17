@@ -252,6 +252,54 @@ async function scanProjectDir(
   };
 }
 
+// Merge worktree projects (e.g. myproject__worktrees/feature-x) into their
+// parent project (myproject). Sessions get the parent's projectName so they
+// appear grouped in the TUI instead of as standalone entries.
+function mergeWorktreeProjects(projects: Project[]): Project[] {
+  const parentMap = new Map<string, Project>();
+  const worktreeProjects: Project[] = [];
+  const normalProjects: Project[] = [];
+
+  for (const p of projects) {
+    if (p.originalPath.includes("__worktrees")) {
+      worktreeProjects.push(p);
+    } else {
+      normalProjects.push(p);
+      parentMap.set(p.originalPath, p);
+    }
+  }
+
+  for (const wt of worktreeProjects) {
+    // /path/to/myproject__worktrees/feature-x → parent path is /path/to/myproject
+    const idx = wt.originalPath.indexOf("__worktrees");
+    const parentPath = wt.originalPath.slice(0, idx);
+    const parent = parentMap.get(parentPath);
+
+    if (parent) {
+      for (const s of wt.sessions) {
+        s.projectName = parent.name;
+      }
+      parent.sessions.push(...wt.sessions);
+      parent.sessions.sort(
+        (a, b) =>
+          new Date(b.modified).getTime() - new Date(a.modified).getTime(),
+      );
+    } else {
+      // No parent project in the current filter window — rename to the
+      // parent's display name so it at least looks right in the TUI.
+      const parentName = shortProjectName(parentPath);
+      wt.name = parentName;
+      wt.originalPath = parentPath;
+      for (const s of wt.sessions) {
+        s.projectName = parentName;
+      }
+      normalProjects.push(wt);
+    }
+  }
+
+  return normalProjects;
+}
+
 export async function scanAllSessions(
   filter: FilterOptions,
 ): Promise<Project[]> {
@@ -271,14 +319,19 @@ export async function scanAllSessions(
 
   const projects = results.filter((p): p is Project => p !== null);
 
+  // Merge worktree projects into their parent. workmux stores worktrees at
+  // <project>__worktrees/<branch>/ — sessions in those dirs logically belong
+  // to the parent project.
+  const merged = mergeWorktreeProjects(projects);
+
   // Sort projects by most recent session
-  projects.sort((a, b) => {
+  merged.sort((a, b) => {
     const aTime = new Date(a.sessions[0]!.modified).getTime();
     const bTime = new Date(b.sessions[0]!.modified).getTime();
     return bTime - aTime;
   });
 
-  return projects;
+  return merged;
 }
 
 export function flattenSessions(projects: Project[]): Session[] {

@@ -72,9 +72,11 @@ function claudeArgs(sessionId: string, opts?: LaunchOptions): string[] {
   return args;
 }
 
-// Find an existing worktree for a project path.
+// Find an existing worktree matching the session's git branch.
 // workmux stores worktrees at <project>__worktrees/<branch>/
-function findWorktree(projectPath: string): string | null {
+// Branch "feature/foo" maps to worktree dir "feature-foo" (slashes → hyphens).
+function findWorktree(projectPath: string, gitBranch: string): string | null {
+  if (!gitBranch) return null;
   const projectName = basename(projectPath);
   const worktreeDir = join(dirname(projectPath), `${projectName}__worktrees`);
   if (!existsSync(worktreeDir)) return null;
@@ -84,7 +86,13 @@ function findWorktree(projectPath: string): string | null {
       .filter((e) => e.isDirectory())
       .map((e) => e.name);
     if (entries.length === 0) return null;
-    return entries[0]!;
+
+    // workmux converts branch slashes to hyphens for dir names
+    const branchSlug = gitBranch.replace(/\//g, "-");
+    return entries.find((e) =>
+      e === gitBranch || e === branchSlug ||
+      gitBranch.endsWith(e) || e.endsWith(branchSlug),
+    ) ?? null;
   } catch {
     return null;
   }
@@ -180,10 +188,11 @@ function launchWorkmux(session: Session, opts?: LaunchOptions): LaunchResult {
   const cArgs = claudeArgs(id, opts);
   const resumeCmd = `claude ${cArgs.join(" ")}`;
 
-  debugLog(`workmux: session=${id} cwd=${cwd} sandbox=${sandbox}`);
+  const branch = session.gitBranch;
+  debugLog(`workmux: session=${id} cwd=${cwd} branch=${branch} sandbox=${sandbox}`);
 
-  // Try to reconnect to an existing worktree
-  const worktree = findWorktree(cwd);
+  // Try to reconnect to an existing worktree matching the session's branch
+  const worktree = findWorktree(cwd, branch);
   debugLog(`workmux: existing worktree=${worktree ?? "none"}`);
 
   if (worktree) {
@@ -195,18 +204,49 @@ function launchWorkmux(session: Session, opts?: LaunchOptions): LaunchResult {
     return { success: true, mode: "spawned", message: `Reopened worktree: ${worktree}` };
   }
 
-  // No existing worktree — create one with workmux add
-  const addArgs = ["add", "--auto-name", "-p", resumeCmd];
-  if (sandbox) addArgs.push("--sandbox");
-  debugLog(`workmux: creating worktree: workmux ${addArgs.join(" ")}`);
-  const child = spawn("workmux", addArgs, { cwd, detached: true, stdio: "ignore" });
-  child.on("error", (e) => debugLog(`workmux: add error — ${e.message}`));
+  // No matching worktree — create one with workmux add if we have a branch.
+  // workmux add creates a proper worktree with split panes, hooks, and
+  // copies unstaged files from the main repo.
+  if (branch) {
+    const addArgs = ["add", branch, "-p", resumeCmd];
+    if (sandbox) addArgs.push("--sandbox");
+    debugLog(`workmux: creating worktree: workmux ${addArgs.join(" ")}`);
+    const child = spawn("workmux", addArgs, { cwd, detached: true, stdio: "ignore" });
+    child.on("error", (e) => debugLog(`workmux: add error — ${e.message}`));
+    child.unref();
+    return {
+      success: true,
+      mode: "spawned",
+      message: `Created worktree ${branch}${sandbox ? " (sandboxed)" : ""}`,
+    };
+  }
+
+  // No branch (e.g. ad-hoc ~ sessions) — fall back to tmux or sandbox run
+  debugLog(`workmux: no branch, falling back`);
+  if (sandbox) {
+    const sandboxArgs = [
+      "sandbox", "run", cwd, "--",
+      "claude", ...cArgs, "--dangerously-skip-permissions",
+    ];
+    debugLog(`workmux: sandbox run: workmux ${sandboxArgs.join(" ")}`);
+    const tmuxArgs = [
+      "new-window", "-c", cwd, "-n", `sandbox:${shortId}`,
+      "workmux", ...sandboxArgs,
+    ];
+    const child = spawn("tmux", tmuxArgs, { detached: true, stdio: "ignore" });
+    child.on("error", (e) => debugLog(`workmux: sandbox spawn error — ${e.message}`));
+    child.unref();
+    return { success: true, mode: "spawned", message: `Sandboxed session sandbox:${shortId}` };
+  }
+
+  const tmuxArgs = [
+    "new-window", "-c", cwd, "-n", `claude:${shortId}`,
+    "claude", ...cArgs,
+  ];
+  const child = spawn("tmux", tmuxArgs, { detached: true, stdio: "ignore" });
+  child.on("error", (e) => debugLog(`workmux: tmux fallback error — ${e.message}`));
   child.unref();
-  return {
-    success: true,
-    mode: "spawned",
-    message: `Created worktree${sandbox ? " (sandboxed)" : ""} for ${shortId}`,
-  };
+  return { success: true, mode: "spawned", message: `Opened tmux window claude:${shortId}` };
 }
 
 // ============================================================================
