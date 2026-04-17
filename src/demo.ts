@@ -114,11 +114,10 @@ function sanitizeSession(
 ): Session {
   return {
     ...session,
-    // Keep structural fields intact (dates, sizes, metrics)
-    // Replace identifying content
+    // Keep fullPath, fileMtime, fileSize intact so metrics can be computed
+    // from the real JSONL. Only sanitize display-visible fields.
     projectName,
     projectPath: `/Users/dev/projects/${projectName}`,
-    fullPath: `/Users/dev/.claude/projects/${projectName}/${session.sessionId}.jsonl`,
     firstPrompt: "",
     summary: "",
     title: pick(FAKE_TITLES, rand),
