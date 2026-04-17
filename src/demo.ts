@@ -124,6 +124,7 @@ function sanitizeSession(
     title: pick(FAKE_TITLES, rand),
     titleSubtitle: undefined,
     gitBranch: pick(FAKE_BRANCHES, rand),
+    isWorktree: false,
   };
 }
 
@@ -131,13 +132,20 @@ export function sanitizeProjects(projects: Project[]): Project[] {
   const rand = mulberry32(42); // fixed seed for determinism
   const nameMap = new Map<string, string>();
 
+  // Build unique names by cycling through orgs × projects deterministically
+  let orgIdx = 0;
+  let projIdx = 0;
+  function nextUniqueName(): string {
+    const name = `${FAKE_ORGS[orgIdx % FAKE_ORGS.length]}/${FAKE_PROJECTS[projIdx % FAKE_PROJECTS.length]}`;
+    projIdx++;
+    if (projIdx % FAKE_PROJECTS.length === 0) orgIdx++;
+    return name;
+  }
+
   return projects.map((project) => {
-    // Assign a consistent fake name per original project
     let fakeName = nameMap.get(project.originalPath);
     if (!fakeName) {
-      const org = pick(FAKE_ORGS, rand);
-      const name = pick(FAKE_PROJECTS, rand);
-      fakeName = `${org}/${name}`;
+      fakeName = nextUniqueName();
       nameMap.set(project.originalPath, fakeName);
     }
 
