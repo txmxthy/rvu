@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <img src="imgs/main_dashboard.png" alt="rvu dashboard" width="100%" />
+  <img src="imgs/main_dashboard.png" alt="rvu dashboard" width="820" />
 </p>
 
 You sit down Monday morning. You had six sessions running across three projects on Friday. `claude --resume` only shows the current directory. You need the full picture: what was I doing, what did it cost, where did I leave off?
@@ -40,12 +40,16 @@ Navigate with `j/k`, expand a project with `Enter` or `Space`, select a session,
 
 rvu isn't just a viewer — it's a launcher. When you press `Enter` on a session, what happens depends on your launcher mode. Press `L` to cycle:
 
+<div align="center">
+
 | Mode | What happens |
-|---|---|
+|:---|:---|
 | **inline** | `claude --resume <id>` takes over your terminal. rvu exits. |
 | **tmux** | Opens a new tmux window with `claude --resume`. rvu stays alive — flip back and pick another session. |
 | **workmux** | If a worktree exists for the session's branch, reconnects via `workmux open --continue`. Otherwise creates a new worktree with `workmux add` — full split-pane layout with shell, hooks, and copied unstaged files. |
 | **workmux sandbox** | Same as workmux but inside a hardened Docker container. Network deny-by-default, no SSH keys, no cloud credentials. |
+
+</div>
 
 Set a default with `rvu launcher workmux` or `rvu launcher workmux-sandbox`. Persisted to `~/.rvu/config.json`.
 
@@ -81,7 +85,7 @@ Full-screen pager showing every user/assistant turn. Scroll with `j/k`, `g/G` fo
 ### Trends & calendar (`t`)
 
 <p align="center">
-  <img src="imgs/trends.png" alt="rvu trends view" width="100%" />
+  <img src="imgs/trends.png" alt="rvu trends view" width="820" />
 </p>
 
 Unified analytics view in bordered panes:
@@ -148,18 +152,24 @@ rvu sandbox shell     # one-off hardened shell (no workmux needed)
 
 Requires Docker and [workmux](https://github.com/raine/workmux). Auth token (`CLAUDE_CODE_OAUTH_TOKEN`) must be set in your shell environment.
 
+<div align="center">
+
 | Vector | Status |
-|---|---|
+|:---|:---|
 | Host filesystem | Project directory only. Dotfiles read-only if configured. |
 | Git | Local only. No push — no SSH keys or tokens mounted. |
 | Cloud (GCP/AWS/K8s) | Blocked. No credentials, no API domains. |
 | Docker socket / SSH keys | Not mounted. |
 | Network | Deny-by-default egress via iptables. |
 
+</div>
+
 ## Keys
 
+<div align="center">
+
 | Key | Action |
-|---|---|
+|:---|:---|
 | `j/k` / `↑↓` | Navigate |
 | `Enter` | Resume session / toggle project |
 | `v` | Preview transcript |
@@ -171,6 +181,8 @@ Requires Docker and [workmux](https://github.com/raine/workmux). Auth token (`CL
 | `1` / `3` | Step period shorter / longer |
 | `?` | Help overlay |
 | `q` | Quit |
+
+</div>
 
 ## Demo mode
 
@@ -188,12 +200,16 @@ Activity classification (13 categories) is purely heuristic — tool patterns + 
 
 ## Environment variables
 
+<div align="center">
+
 | Variable | Description |
-|---|---|
+|:---|:---|
 | `CLAUDE_CONFIG_DIR` | Override Claude data directory (default: `~/.claude`) |
 | `CLAUDE_CODE_OAUTH_TOKEN` | Auth token for sandbox containers |
 | `NO_COLOR` | Disable colour ([no-color.org](https://no-color.org)) |
 | `RVU_DEBUG` | Enable launcher debug logging to `~/.rvu/launcher.log` |
+
+</div>
 
 ## License
 
