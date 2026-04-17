@@ -9,6 +9,10 @@
 
 `claude --resume` only shows sessions in the current directory. `rvu` is the missing home screen — every session, every project, in one TUI. Drill into any one, see what it cost, what activities it covered, what files it touched, what shell commands it ran. One keystroke to resume.
 
+<p align="center">
+  <img src="imgs/main_dashboard.png" alt="rvu dashboard" width="100%" />
+</p>
+
 Read-only. Never modifies `~/.claude/`. No network unless you explicitly ask for currency conversion or LLM summaries.
 
 ## Install
@@ -132,6 +136,10 @@ Select a project row instead and the preview aggregates the same metrics across 
 Full transcript pager — scroll through user/assistant turns to decide whether to resume without leaving rvu. `j/k` scrolls, `g/G` jumps top/bottom, `Enter` resumes the session, `Esc` goes back.
 
 ### Trends & calendar (`t` key)
+
+<p align="center">
+  <img src="imgs/trends.png" alt="rvu trends view" width="100%" />
+</p>
 
 Unified analysis view with bordered panes:
 
