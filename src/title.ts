@@ -90,12 +90,17 @@ export function extractTitle(
   // 1. Claude Code's summary trumps everything — but Claude itself sometimes
   // stores XML-noisy text in there, so still strip and validate.
   const cleanSummary = summary ? stripXmlNoise(summary) : "";
-  if (cleanSummary.length > 3) {
+  if (cleanSummary.length > 3 && !cleanSummary.toLowerCase().startsWith("prompt is too long")) {
     return { title: cleanSummary, kind: "summary" };
   }
 
   const raw = (firstPrompt || "").trim();
   if (!raw) return { title: "(empty)", kind: "empty" };
+
+  // Detect "Prompt is too long" placeholder from Claude Code's index
+  if (raw.toLowerCase().startsWith("prompt is too long")) {
+    return { title: "(long prompt)", kind: "prose" };
+  }
 
   // 2. SHA-only paste (commit hash, no other context)
   if (SHA_RE.test(raw)) {

@@ -40,6 +40,8 @@ export interface Session {
   title: string;
   titleKind: TitleKind;
   titleSubtitle?: string;
+  // True when this session originated from a workmux __worktrees directory
+  isWorktree: boolean;
 }
 
 export interface Project {

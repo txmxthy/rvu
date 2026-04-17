@@ -135,12 +135,11 @@ type Row =
       kind: "project";
       project: Project;
       collapsed: boolean;
-      // visual gap above this project row (only when an expanded boundary)
       gapTop: boolean;
-      // visual gap below this project row (header → its first session)
       gapBottom: boolean;
     }
-  | { kind: "session"; session: Session; project: Project };
+  | { kind: "session"; session: Session; project: Project }
+  | { kind: "divider"; label: string; project: Project };
 
 function buildRows(projects: Project[], collapsed: Set<string>): Row[] {
   const rows: Row[] = [];
@@ -148,9 +147,6 @@ function buildRows(projects: Project[], collapsed: Set<string>): Row[] {
   let isFirst = true;
   for (const project of projects) {
     const isCollapsed = collapsed.has(project.originalPath);
-    // gapTop: only when the previous project was expanded — separates this
-    // project from the previous project's session list. The expanded project
-    // itself doesn't need a gap above; it sits flush against neighbours.
     const gapTop = !isFirst && prevExpanded;
     rows.push({
       kind: "project",
@@ -160,7 +156,16 @@ function buildRows(projects: Project[], collapsed: Set<string>): Row[] {
       gapBottom: !isCollapsed,
     });
     if (!isCollapsed) {
+      // Insert a divider between main-repo and worktree sessions
+      const hasWorktree = project.sessions.some((s) => s.isWorktree);
+      const hasNonWorktree = project.sessions.some((s) => !s.isWorktree);
+      let insertedDivider = false;
+
       for (const session of project.sessions) {
+        if (hasWorktree && hasNonWorktree && session.isWorktree && !insertedDivider) {
+          rows.push({ kind: "divider", label: "worktrees", project });
+          insertedDivider = true;
+        }
         rows.push({ kind: "session", session, project });
       }
     }
@@ -423,6 +428,16 @@ function SessionList({
           );
         }
 
+        if (row.kind === "divider") {
+          return (
+            <Box key={`div-${row.label}-${i}`} width={width} paddingLeft={4}>
+              <Text color={c(MUTED)}>
+                ── {row.label} ──────────────────────────────────
+              </Text>
+            </Box>
+          );
+        }
+
         // Session row — fixed-width meta column on the right; title shrinks to fit
         const { glyph, color: iconColor } = iconForKind(row.session.titleKind);
         const cursor = selected ? "  ❯ " : "    ";
@@ -430,9 +445,9 @@ function SessionList({
         const metrics = metricsMap.get(row.session.sessionId);
         const nameParts = highlightMatches(titleText, searchQuery);
 
-        // Build right-side meta: time · branch (always shown when present)
+        // Build right-side meta: time · branch (≡ prefix for worktree sessions)
         const branch = row.session.gitBranch
-          ? truncate(row.session.gitBranch, 12)
+          ? (row.session.isWorktree ? "≡" : "") + truncate(row.session.gitBranch, 12)
           : "";
         const time = formatRelativeTime(row.session.modified);
         const metaText = branch ? `${time} · ${branch}` : time;
@@ -1340,6 +1355,12 @@ function App({
     (direction: 1 | -1) => {
       if (rows.length === 0) return;
       let next = selectedIndex + direction;
+      if (next < 0) next = 0;
+      if (next >= rows.length) next = rows.length - 1;
+      // Skip divider rows
+      while (next >= 0 && next < rows.length && rows[next]?.kind === "divider") {
+        next += direction;
+      }
       if (next < 0) next = 0;
       if (next >= rows.length) next = rows.length - 1;
       setSelectedIndex(next);

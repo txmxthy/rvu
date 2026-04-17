@@ -134,6 +134,7 @@ async function scanProjectDir(
             fileSize,
             projectName: "", // Set later
             isActive: now - e.fileMtime < 60_000,
+            isWorktree: false,
             title: t.title,
             titleKind: t.kind,
             titleSubtitle: t.subtitle,
@@ -203,6 +204,7 @@ async function scanProjectDir(
               isSidechain: false,
               projectName: "", // Set later
               isActive: now - mtime < 60_000,
+              isWorktree: false,
               title: t.title,
               titleKind: t.kind,
               titleSubtitle: t.subtitle,
@@ -262,10 +264,13 @@ function mergeWorktreeProjects(projects: Project[]): Project[] {
   for (const p of projects) {
     let canonicalPath: string;
 
-    if (p.originalPath.includes("__worktrees")) {
+    const isWt = p.originalPath.includes("__worktrees");
+    if (isWt) {
       // /path/to/myproject__worktrees/feature-x → parent is /path/to/myproject
       const idx = p.originalPath.indexOf("__worktrees");
       canonicalPath = p.originalPath.slice(0, idx);
+      // Tag all sessions from this worktree directory
+      for (const s of p.sessions) s.isWorktree = true;
     } else {
       canonicalPath = p.originalPath;
     }
