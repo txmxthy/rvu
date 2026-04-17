@@ -7,9 +7,9 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import { Box, Text, useInput } from "ink";
-import type { Session } from "./types.js";
-import { extractTurns } from "./transcript.js";
-import type { TranscriptTurn } from "./transcript.js";
+import type { Session } from "../types.js";
+import { extractTurns } from "../data/transcript.js";
+import type { TranscriptTurn } from "../data/transcript.js";
 import {
   ACCENT,
   ACCENT_SOFT,

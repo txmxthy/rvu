@@ -8,14 +8,14 @@ import type {
   ModelBreakdown,
   ToolCount,
   Project,
-} from "./types.js";
+} from "../types.js";
 import type { ActivityCategory } from "./classifier.js";
 import {
   classifyTurn,
   EDIT_TOOLS,
   BASH_TOOLS,
 } from "./classifier.js";
-import { calculateCost, getShortModelName } from "./models.js";
+import { calculateCost, getShortModelName } from "../config/models.js";
 import { extractBashCommands } from "./bash-utils.js";
 
 interface ContentBlock {

@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import type { FilterOptions, Session, Project } from "./types.js";
+import type { FilterOptions, Session, Project } from "../types.js";
 
 export function parseTimeRange(input: string): { since: Date; until: Date } {
   const now = new Date();

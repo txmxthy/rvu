@@ -1,8 +1,8 @@
 import React from "react";
 import { Box, Text } from "ink";
-import type { DayStats, HeatmapMetric } from "./aggregation.js";
-import { metricValue, METRIC_LABELS } from "./aggregation.js";
-import type { ActivityCategory } from "./classifier.js";
+import type { DayStats, HeatmapMetric } from "../data/aggregation.js";
+import { metricValue, METRIC_LABELS } from "../data/aggregation.js";
+import type { ActivityCategory } from "../data/classifier.js";
 import {
   ACCENT,
   ACCENT_SOFT,

@@ -1,5 +1,5 @@
-import type { ActivityCategory } from "./classifier.js";
-import type { TitleKind } from "./title.js";
+import type { ActivityCategory } from "./data/classifier.js";
+import type { TitleKind } from "./data/title.js";
 
 export interface SessionIndexEntry {
   sessionId: string;

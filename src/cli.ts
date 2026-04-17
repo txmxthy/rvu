@@ -1,23 +1,23 @@
 import { Command } from "commander";
 import chalk from "chalk";
-import { parseTimeRange, getFilterLabel, filterByHere } from "./filter.js";
-import { scanAllSessions, totalSessionCount, flattenSessions } from "./scanner.js";
-import { renderDashboard } from "./dashboard.js";
+import { parseTimeRange, getFilterLabel, filterByHere } from "./data/filter.js";
+import { scanAllSessions, totalSessionCount, flattenSessions } from "./data/scanner.js";
+import { renderDashboard } from "./ui/dashboard.js";
 import type { FilterOptions } from "./types.js";
-import type { SortMode } from "./sort.js";
-import { SORT_MODES } from "./sort.js";
-import { summarizeBatch, getSummaryCachePath } from "./summaries.js";
-import { getConfig, saveConfig, configPath, LAUNCHER_KINDS, LAUNCHER_DISPLAY } from "./config.js";
-import type { LauncherKind } from "./config.js";
-import { computeOverview } from "./aggregation.js";
-import { enrichSession, getSessionMetricsCache } from "./enricher.js";
-import { formatCost } from "./format.js";
-import { exportCsv, exportJson, writeExport } from "./export.js";
+import type { SortMode } from "./data/sort.js";
+import { SORT_MODES } from "./data/sort.js";
+import { summarizeBatch, getSummaryCachePath } from "./data/summaries.js";
+import { getConfig, saveConfig, configPath, LAUNCHER_KINDS, LAUNCHER_DISPLAY } from "./config/config.js";
+import type { LauncherKind } from "./config/config.js";
+import { computeOverview } from "./data/aggregation.js";
+import { enrichSession, getSessionMetricsCache } from "./data/enricher.js";
+import { formatCost } from "./ui/format.js";
+import { exportCsv, exportJson, writeExport } from "./data/export.js";
 import {
   detectCurrency,
   loadCurrencySnapshot,
   getRate,
-} from "./currency.js";
+} from "./config/currency.js";
 import {
   sandboxSetup,
   sandboxBuild,
@@ -25,10 +25,10 @@ import {
   sandboxDoctor,
   sandboxShell,
   sandboxDestroy,
-} from "./sandbox.js";
-import { setCurrencySnapshot, getCurrencyCode } from "./format.js";
-import { sanitizeProjects } from "./demo.js";
-import { getLivePricing } from "./pricing.js";
+} from "./launcher/sandbox.js";
+import { setCurrencySnapshot, getCurrencyCode } from "./ui/format.js";
+import { sanitizeProjects } from "./data/demo.js";
+import { getLivePricing } from "./config/pricing.js";
 
 // Initialise the currency snapshot before any command runs, allowing
 // per-invocation override via --currency.

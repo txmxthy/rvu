@@ -2,7 +2,7 @@
 // the status CLI, and the trends view.
 // Builds sparse maps indexed by YYYY-MM-DD so consumers can look up a day.
 
-import type { Project, SessionMetrics } from "./types.js";
+import type { Project, SessionMetrics } from "../types.js";
 import type { ActivityCategory } from "./classifier.js";
 
 export interface DayStats {

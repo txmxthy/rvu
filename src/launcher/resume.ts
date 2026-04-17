@@ -1,9 +1,9 @@
 // Back-compat shim around the launcher dispatcher. Existing callers that
 // just want "resume this session with whatever mode is active" use this.
 
-import type { Session } from "./types.js";
+import type { Session } from "../types.js";
 import { launchSession, type LaunchResult } from "./launcher.js";
-import type { LauncherKind } from "./config.js";
+import type { LauncherKind } from "../config/config.js";
 
 export interface ResumeResult {
   success: boolean;

@@ -4,7 +4,7 @@
 //
 // Uses a seeded PRNG so output is deterministic (same fake names each run).
 
-import type { Project, Session } from "./types.js";
+import type { Project, Session } from "../types.js";
 
 // Seeded PRNG (mulberry32) — deterministic fake data
 function mulberry32(seed: number) {

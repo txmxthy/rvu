@@ -8,9 +8,9 @@ import type {
   SessionsIndex,
   Project,
   FilterOptions,
-} from "./types.js";
+} from "../types.js";
 import { applyFilters } from "./filter.js";
-import { shortProjectName } from "./format.js";
+import { shortProjectName } from "../ui/format.js";
 import { extractTitle } from "./title.js";
 import { loadAllSummaries, RVU_SUMMARY_MARKER } from "./summaries.js";
 

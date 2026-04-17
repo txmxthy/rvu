@@ -1,4 +1,4 @@
-import type { TokenUsage } from "./types.js";
+import type { TokenUsage } from "../types.js";
 import { loadPricingSync } from "./pricing.js";
 import type { ModelCosts } from "./pricing.js";
 

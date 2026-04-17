@@ -13,8 +13,8 @@ import { execFileSync, execSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, appendFileSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import type { Session } from "./types.js";
-import type { LauncherKind } from "./config.js";
+import type { Session } from "../types.js";
+import type { LauncherKind } from "../config/config.js";
 
 // Debug log — writes to ~/.rvu/launcher.log when RVU_DEBUG is set.
 function debugLog(msg: string): void {

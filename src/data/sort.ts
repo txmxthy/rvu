@@ -1,4 +1,4 @@
-import type { Project, Session, SessionMetrics } from "./types.js";
+import type { Project, Session, SessionMetrics } from "../types.js";
 
 export type SortMode = "recent" | "count" | "cost" | "alpha";
 

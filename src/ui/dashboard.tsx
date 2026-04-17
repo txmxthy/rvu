@@ -8,13 +8,13 @@ import type {
   ActivityBreakdown,
   ModelBreakdown,
   ToolCount,
-} from "./types.js";
-import { scanAllSessions, totalSessionCount } from "./scanner.js";
+} from "../types.js";
+import { scanAllSessions, totalSessionCount } from "../data/scanner.js";
 import {
   enrichSession,
   enrichProject,
   getSessionMetricsCache,
-} from "./enricher.js";
+} from "../data/enricher.js";
 import {
   parseTimeRange,
   getFilterLabel,
@@ -22,7 +22,7 @@ import {
   defaultPeriodIndex,
   nextPeriod,
   filterByHere,
-} from "./filter.js";
+} from "../data/filter.js";
 import {
   formatRelativeTime,
   formatDuration,
@@ -34,9 +34,9 @@ import {
   getCurrencyCode,
   shortProjectName,
 } from "./format.js";
-import type { TitleKind } from "./title.js";
-import { CATEGORY_LABELS } from "./classifier.js";
-import type { ActivityCategory } from "./classifier.js";
+import type { TitleKind } from "../data/title.js";
+import { CATEGORY_LABELS } from "../data/classifier.js";
+import type { ActivityCategory } from "../data/classifier.js";
 import {
   ACCENT,
   ACCENT_SOFT,
@@ -52,14 +52,14 @@ import {
   gradientColor,
   c,
 } from "./theme.js";
-import { sortProjects, nextSortMode, SORT_LABELS } from "./sort.js";
-import type { SortMode } from "./sort.js";
-import { launchSession } from "./launcher.js";
-import type { LauncherKind } from "./config.js";
-import { getConfig, saveConfig, LAUNCHER_DISPLAY } from "./config.js";
-import { summarizeBatch } from "./summaries.js";
+import { sortProjects, nextSortMode, SORT_LABELS } from "../data/sort.js";
+import type { SortMode } from "../data/sort.js";
+import { launchSession } from "../launcher/launcher.js";
+import type { LauncherKind } from "../config/config.js";
+import { getConfig, saveConfig, LAUNCHER_DISPLAY } from "../config/config.js";
+import { summarizeBatch } from "../data/summaries.js";
 import { Sparkline } from "./charts.js";
-import { sanitizeProjects } from "./demo.js";
+import { sanitizeProjects } from "../data/demo.js";
 import { TrendsView, nextTrendsMetric } from "./trends.js";
 import type { TrendsMetric } from "./trends.js";
 import { TranscriptPreview } from "./preview.js";
@@ -68,8 +68,8 @@ import {
   computeOverview,
   nextMetric,
   prevMetric,
-} from "./aggregation.js";
-import type { HeatmapMetric, OverviewStats } from "./aggregation.js";
+} from "../data/aggregation.js";
+import type { HeatmapMetric, OverviewStats } from "../data/aggregation.js";
 
 // ============================================================================
 // Hooks

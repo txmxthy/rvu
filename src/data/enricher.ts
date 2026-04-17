@@ -1,4 +1,4 @@
-import type { Session, SessionMetrics, Project } from "./types.js";
+import type { Session, SessionMetrics, Project } from "../types.js";
 import { computeSessionMetrics, computeProjectMetrics } from "./metrics.js";
 
 const sessionCache = new Map<string, SessionMetrics>();

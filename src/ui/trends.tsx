@@ -20,17 +20,17 @@
 
 import React, { useMemo } from "react";
 import { Box, Text } from "ink";
-import type { Project, SessionMetrics } from "./types.js";
+import type { Project, SessionMetrics } from "../types.js";
 import {
   aggregateByDay,
   aggregateByHour,
   aggregateByDayOfWeek,
   computeStreaks,
   cumulativeSeries,
-} from "./aggregation.js";
-import type { DayStats, HeatmapMetric } from "./aggregation.js";
-import type { ActivityCategory } from "./classifier.js";
-import { CATEGORY_LABELS } from "./classifier.js";
+} from "../data/aggregation.js";
+import type { DayStats, HeatmapMetric } from "../data/aggregation.js";
+import type { ActivityCategory } from "../data/classifier.js";
+import { CATEGORY_LABELS } from "../data/classifier.js";
 import { Sparkline, HBarChart, StackedHBar } from "./charts.js";
 import { CalendarHeatmap } from "./calendar.js";
 import {

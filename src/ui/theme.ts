@@ -1,7 +1,7 @@
 // rvu visual identity — single source of truth
 // Aurora palette: cyan-teal → violet → rose. Evokes "flashback / review / déjà vu"
 
-import type { ActivityCategory } from "./classifier.js";
+import type { ActivityCategory } from "../data/classifier.js";
 
 // Gradient stops (RGB triples)
 const GRADIENT_START: [number, number, number] = [91, 224, 245];   // #5BE0F5 cyan-teal
