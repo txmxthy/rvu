@@ -253,51 +253,51 @@ async function scanProjectDir(
 }
 
 // Merge worktree projects (e.g. myproject__worktrees/feature-x) into their
-// parent project (myproject). Sessions get the parent's projectName so they
-// appear grouped in the TUI instead of as standalone entries.
+// parent project (myproject). All sessions get the parent's projectName and
+// end up under one Project entry in the TUI.
 function mergeWorktreeProjects(projects: Project[]): Project[] {
-  const parentMap = new Map<string, Project>();
-  const worktreeProjects: Project[] = [];
-  const normalProjects: Project[] = [];
+  // Bucket: key = canonical parent path, value = the Project that owns it.
+  const bucket = new Map<string, Project>();
 
   for (const p of projects) {
+    let canonicalPath: string;
+
     if (p.originalPath.includes("__worktrees")) {
-      worktreeProjects.push(p);
+      // /path/to/myproject__worktrees/feature-x → parent is /path/to/myproject
+      const idx = p.originalPath.indexOf("__worktrees");
+      canonicalPath = p.originalPath.slice(0, idx);
     } else {
-      normalProjects.push(p);
-      parentMap.set(p.originalPath, p);
+      canonicalPath = p.originalPath;
+    }
+
+    const existing = bucket.get(canonicalPath);
+    if (existing) {
+      // Merge sessions into the existing bucket entry
+      for (const s of p.sessions) {
+        s.projectName = existing.name;
+      }
+      existing.sessions.push(...p.sessions);
+    } else {
+      // First time seeing this canonical path — create the bucket entry
+      const name = shortProjectName(canonicalPath);
+      p.originalPath = canonicalPath;
+      p.name = name;
+      for (const s of p.sessions) {
+        s.projectName = name;
+      }
+      bucket.set(canonicalPath, p);
     }
   }
 
-  for (const wt of worktreeProjects) {
-    // /path/to/myproject__worktrees/feature-x → parent path is /path/to/myproject
-    const idx = wt.originalPath.indexOf("__worktrees");
-    const parentPath = wt.originalPath.slice(0, idx);
-    const parent = parentMap.get(parentPath);
-
-    if (parent) {
-      for (const s of wt.sessions) {
-        s.projectName = parent.name;
-      }
-      parent.sessions.push(...wt.sessions);
-      parent.sessions.sort(
-        (a, b) =>
-          new Date(b.modified).getTime() - new Date(a.modified).getTime(),
-      );
-    } else {
-      // No parent project in the current filter window — rename to the
-      // parent's display name so it at least looks right in the TUI.
-      const parentName = shortProjectName(parentPath);
-      wt.name = parentName;
-      wt.originalPath = parentPath;
-      for (const s of wt.sessions) {
-        s.projectName = parentName;
-      }
-      normalProjects.push(wt);
-    }
+  // Re-sort sessions within each merged project
+  for (const p of bucket.values()) {
+    p.sessions.sort(
+      (a, b) =>
+        new Date(b.modified).getTime() - new Date(a.modified).getTime(),
+    );
   }
 
-  return normalProjects;
+  return [...bucket.values()];
 }
 
 export async function scanAllSessions(
