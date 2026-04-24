@@ -23,13 +23,14 @@ import {
   defaultPeriodIndex,
   nextPeriod,
   filterByHere,
+  filterByScope,
 } from "../data/filter.js";
 import { shortProjectName } from "./format.js";
 import { sortProjects, nextSortMode } from "../data/sort.js";
 import type { SortMode } from "../data/sort.js";
 import { launchSession } from "../launcher/launcher.js";
-import type { LauncherKind } from "../config/config.js";
-import { getConfig, saveConfig, LAUNCHER_DISPLAY } from "../config/config.js";
+import type { LauncherKind, ScopeMode } from "../config/config.js";
+import { getConfig, saveConfig, LAUNCHER_DISPLAY, nextScopeMode } from "../config/config.js";
 import { summarizeBatch } from "../data/summaries.js";
 import { sanitizeProjects } from "../data/demo.js";
 import { TrendsView, nextTrendsMetric } from "./trends.js";
@@ -106,6 +107,8 @@ function App({
   initialLauncher,
   herePath,
   demo,
+  initialScope,
+  personalPatterns,
 }: {
   initialFilter: FilterOptions;
   initialSince: string;
@@ -113,6 +116,8 @@ function App({
   initialLauncher?: LauncherKind | null;
   herePath?: string;
   demo?: boolean;
+  initialScope?: ScopeMode;
+  personalPatterns?: string[];
 }) {
   const { exit } = useApp();
   const { width: termWidth, height: rawHeight } = useTerminalSize();
@@ -155,6 +160,8 @@ function App({
   const [launcherKind, setLauncherKind] = useState<LauncherKind>("inline");
   const [sandboxEnabled, setSandboxEnabled] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
+  const [scopeMode, setScopeMode] = useState<ScopeMode>(initialScope ?? "work");
+  const patterns = personalPatterns ?? ["personal"];
 
   // Resolve launcher + sandbox from config
   useEffect(() => {
@@ -233,6 +240,7 @@ function App({
     setLoading(true);
     scanAllSessions(filter).then((scanned) => {
       let p = herePath ? filterByHere(scanned, herePath) : scanned;
+      p = filterByScope(p, scopeMode, patterns);
       if (demo) p = sanitizeProjects(p);
       setRawProjects(p);
       setCollapsed(new Set(p.map((proj) => proj.originalPath)));
@@ -242,7 +250,7 @@ function App({
       setLoading(false);
       void warmMetricsInBackground(p);
     });
-  }, [filter]);
+  }, [filter, scopeMode]);
 
   const warmMetricsInBackground = useCallback(async (projects: Project[]) => {
     const allSessions = projects.flatMap((p) => p.sessions);
@@ -433,6 +441,12 @@ function App({
     if (input === "T") { setShowTrivial((v) => !v); return; }
     if (input === "t") { setTrendsMode(true); void loadCalendarData(); return; }
     if (input === "v") { const row = rows[selectedIndex]; if (row?.kind === "session") setPreviewSession(row.session); return; }
+    if (input === "W") {
+      const next = nextScopeMode(scopeMode);
+      setScopeMode(next);
+      setFlash(`scope: ${next}`);
+      return;
+    }
     if (input === "L") {
       const idx = LAUNCHER_DISPLAY.findIndex((d) => d.launcher === launcherKind && d.sandbox === sandboxEnabled);
       const next = LAUNCHER_DISPLAY[(idx + 1) % LAUNCHER_DISPLAY.length]!;
@@ -481,6 +495,7 @@ function App({
         summaryProgress={summaryProgress}
         spinner={spinner}
         scopeLabel={herePath ? shortProjectName(herePath) : undefined}
+        scopeMode={scopeMode}
       />
 
       {previewSession ? (
@@ -567,6 +582,8 @@ export function renderDashboard(
   launcher: LauncherKind | null = null,
   herePath?: string,
   demo?: boolean,
+  scope?: ScopeMode,
+  personalPatterns?: string[],
 ) {
   render(
     <App
@@ -576,6 +593,8 @@ export function renderDashboard(
       initialLauncher={launcher}
       demo={demo}
       herePath={herePath}
+      initialScope={scope}
+      personalPatterns={personalPatterns}
     />,
     { alternateScreen: true },
   );

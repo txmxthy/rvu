@@ -155,3 +155,21 @@ export function filterByHere(projects: Project[], cwd: string): Project[] {
   const deepest = parents[0]!.originalPath.length;
   return parents.filter((p) => p.originalPath.length === deepest);
 }
+
+// Filter projects by scope mode (work/personal/all).
+// A project is "personal" if its originalPath contains any of the patterns
+// (case-insensitive substring match).
+export function filterByScope(
+  projects: Project[],
+  mode: "work" | "all" | "personal",
+  patterns: string[],
+): Project[] {
+  if (mode === "all") return projects;
+  const isPersonal = (p: Project) =>
+    patterns.some((pat) =>
+      p.originalPath.toLowerCase().includes(pat.toLowerCase()),
+    );
+  return mode === "personal"
+    ? projects.filter(isPersonal)
+    : projects.filter((p) => !isPersonal(p));
+}

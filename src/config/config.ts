@@ -3,6 +3,9 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 
 export type LauncherKind = "inline" | "tmux" | "workmux";
+export type ScopeMode = "work" | "all" | "personal";
+export const SCOPE_MODES: ScopeMode[] = ["work", "all", "personal"];
+const DEFAULT_PERSONAL_PATTERNS = ["personal"];
 
 export const LAUNCHER_KINDS: LauncherKind[] = ["inline", "tmux", "workmux"];
 
@@ -24,6 +27,17 @@ export interface Config {
   launcher?: LauncherKind;
   // When true and launcher=workmux, runs inside a Docker container.
   sandbox?: boolean;
+  // Path patterns that mark a project as "personal" (case-insensitive substring match).
+  personalPatterns?: string[];
+}
+
+export function getPersonalPatterns(cfg: Config): string[] {
+  return cfg.personalPatterns ?? DEFAULT_PERSONAL_PATTERNS;
+}
+
+export function nextScopeMode(current: ScopeMode): ScopeMode {
+  const idx = SCOPE_MODES.indexOf(current);
+  return SCOPE_MODES[(idx + 1) % SCOPE_MODES.length]!;
 }
 
 function rvuDir(): string {

@@ -1,14 +1,14 @@
 import { Command } from "commander";
 import chalk from "chalk";
-import { parseTimeRange, getFilterLabel, filterByHere } from "./data/filter.js";
+import { parseTimeRange, getFilterLabel, filterByHere, filterByScope } from "./data/filter.js";
 import { scanAllSessions, totalSessionCount, flattenSessions } from "./data/scanner.js";
 import { renderDashboard } from "./ui/dashboard.js";
 import type { FilterOptions } from "./types.js";
 import type { SortMode } from "./data/sort.js";
 import { SORT_MODES } from "./data/sort.js";
 import { summarizeBatch, getSummaryCachePath } from "./data/summaries.js";
-import { getConfig, saveConfig, configPath, LAUNCHER_KINDS, LAUNCHER_DISPLAY } from "./config/config.js";
-import type { LauncherKind } from "./config/config.js";
+import { getConfig, saveConfig, configPath, LAUNCHER_KINDS, LAUNCHER_DISPLAY, getPersonalPatterns } from "./config/config.js";
+import type { LauncherKind, ScopeMode } from "./config/config.js";
 import { computeOverview } from "./data/aggregation.js";
 import { enrichSession, getSessionMetricsCache } from "./data/enricher.js";
 import { formatCost } from "./ui/format.js";
@@ -72,6 +72,10 @@ let launcherOverride: LauncherKind | null = null;
 let globalHere = false;
 // Global --demo flag.
 let globalDemo = false;
+// Global scope mode (work by default, --all or --personal overrides).
+let globalScope: ScopeMode = "work";
+// Personal patterns from config (loaded in preAction).
+let personalPatterns: string[] = ["personal"];
 
 export function getLauncherOverride(): LauncherKind | null {
   return launcherOverride;
@@ -87,6 +91,8 @@ const program = new Command()
     `Override launcher for this run: ${LAUNCHER_DISPLAY.map((d) => d.label).join(" | ")}`,
   )
   .option("--here", "Scope to sessions from current directory")
+  .option("--all", "Show all sessions (work + personal)")
+  .option("--personal", "Show only personal sessions")
   .option("--demo", "Sanitize all names/paths for screenshots");
 
 // Load currency + live pricing exactly once, before any command runs.
@@ -96,11 +102,17 @@ program.hook("preAction", async (thisCommand) => {
     currency?: string;
     launcher?: string;
     here?: boolean;
+    all?: boolean;
+    personal?: boolean;
     demo?: boolean;
   };
   await Promise.all([initCurrency(opts.currency), getLivePricing()]);
   if (opts.here) globalHere = true;
+  if (opts.all) globalScope = "all";
+  else if (opts.personal) globalScope = "personal";
   if (opts.demo) globalDemo = true;
+  const cfg = await getConfig();
+  personalPatterns = getPersonalPatterns(cfg);
   if (opts.launcher) {
     const raw = opts.launcher.toLowerCase().replace("-", " ");
     const match = LAUNCHER_DISPLAY.find((d) => d.label === raw);
@@ -134,10 +146,11 @@ program
     const sort = parseSort(opts.sort);
     const herePath = (opts.here || globalHere) ? process.cwd() : undefined;
     if (process.stdout.isTTY) {
-      renderDashboard(filter, sinceLabel, sort, getLauncherOverride(), herePath, globalDemo);
+      renderDashboard(filter, sinceLabel, sort, getLauncherOverride(), herePath, globalDemo, globalScope, personalPatterns);
     } else {
       let projects = await scanAllSessions(filter);
       if (herePath) projects = filterByHere(projects, herePath);
+      projects = filterByScope(projects, globalScope, personalPatterns);
       if (globalDemo) projects = sanitizeProjects(projects);
       console.log(JSON.stringify(flattenSessions(projects), null, 2));
     }
@@ -161,10 +174,11 @@ for (const [name, since] of [
       const sort = parseSort(opts.sort);
       const herePath = (opts.here || globalHere) ? process.cwd() : undefined;
       if (process.stdout.isTTY) {
-        renderDashboard(filter, sinceLabel, sort, getLauncherOverride(), herePath, globalDemo);
+        renderDashboard(filter, sinceLabel, sort, getLauncherOverride(), herePath, globalDemo, globalScope, personalPatterns);
       } else {
         let projects = await scanAllSessions(filter);
         if (herePath) projects = filterByHere(projects, herePath);
+        projects = filterByScope(projects, globalScope, personalPatterns);
         console.log(JSON.stringify(flattenSessions(projects), null, 2));
       }
     });
@@ -183,7 +197,8 @@ program
     const { filter } = buildFilter(opts);
     let projects = await scanAllSessions(filter);
     if (opts.here || globalHere) projects = filterByHere(projects, process.cwd());
-    if ((opts.here || globalHere) && projects.length === 0) {
+    projects = filterByScope(projects, globalScope, personalPatterns);
+    if (projects.length === 0) {
       console.log(chalk.dim(`No sessions found for ${process.cwd()}. Try without --here.`));
       return;
     }
@@ -217,7 +232,8 @@ program
     const range = parseTimeRange(opts.since);
     let projects = await scanAllSessions(range);
     if (opts.here || globalHere) projects = filterByHere(projects, process.cwd());
-    if ((opts.here || globalHere) && projects.length === 0) {
+    projects = filterByScope(projects, globalScope, personalPatterns);
+    if (projects.length === 0) {
       console.log(chalk.dim(`No sessions found for ${process.cwd()}. Try without --here.`));
       return;
     }
@@ -354,8 +370,9 @@ program
     const { filter } = buildFilter(opts);
     let projects = await scanAllSessions(filter);
     if (opts.here || globalHere) projects = filterByHere(projects, process.cwd());
-    if ((opts.here || globalHere) && projects.length === 0) {
-      console.log(chalk.dim(`No sessions found for ${process.cwd()}. Try without --here.`));
+    projects = filterByScope(projects, globalScope, personalPatterns);
+    if (projects.length === 0) {
+      console.log(chalk.dim(`No sessions found. Try --all or a different period.`));
       return;
     }
     const sessions = flattenSessions(projects);

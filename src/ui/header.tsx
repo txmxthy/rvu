@@ -2,7 +2,14 @@ import React from "react";
 import { Box, Text } from "ink";
 import type { SortMode } from "../data/sort.js";
 import { SORT_LABELS } from "../data/sort.js";
-import { ACCENT, ACCENT_SOFT, HIGHLIGHT, MUTED, SUCCESS, c } from "./theme.js";
+import { ACCENT, ACCENT_SOFT, GOLD, HIGHLIGHT, MUTED, SUCCESS, c } from "./theme.js";
+import type { ScopeMode } from "../config/config.js";
+
+const SCOPE_COLORS: Record<ScopeMode, string> = {
+  work: MUTED,      // default, subtle
+  all: HIGHLIGHT,
+  personal: GOLD,
+};
 
 export function Header({
   filterLabel,
@@ -15,6 +22,7 @@ export function Header({
   summaryProgress,
   spinner,
   scopeLabel,
+  scopeMode,
 }: {
   filterLabel: string;
   sortMode: SortMode;
@@ -26,6 +34,7 @@ export function Header({
   summaryProgress: { done: number; total: number } | null;
   spinner: string;
   scopeLabel?: string;
+  scopeMode?: ScopeMode;
 }) {
   return (
     <Box
@@ -47,6 +56,12 @@ export function Header({
         )}
         <Text color={c(MUTED)}> · </Text>
         <Text color={c(ACCENT_SOFT)}>{filterLabel}</Text>
+        {scopeMode && scopeMode !== "work" && (
+          <>
+            <Text color={c(MUTED)}> · </Text>
+            <Text color={c(SCOPE_COLORS[scopeMode])}>{scopeMode}</Text>
+          </>
+        )}
         <Text color={c(MUTED)}> · sort: </Text>
         <Text color={c(HIGHLIGHT)}>{SORT_LABELS[sortMode]}</Text>
         <Text color={c(MUTED)}>
