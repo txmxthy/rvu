@@ -9,7 +9,7 @@
 //   off — workmux runs on host
 //   on  — workmux add --sandbox (runs in Docker container)
 
-import { execFileSync, execSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, execSync, spawn, spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { existsSync, readdirSync, appendFileSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -63,6 +63,16 @@ export function isInstalled(bin: string): boolean {
     return true;
   } catch {
     return false;
+  }
+}
+
+function copyToClipboard(text: string): void {
+  try {
+    const cmd = process.platform === "darwin" ? "pbcopy" : "xclip -selection clipboard";
+    execSync(`echo ${JSON.stringify(text)} | ${cmd}`, { stdio: "ignore" });
+    debugLog(`clipboard: copied "${text}"`);
+  } catch {
+    debugLog("clipboard: copy failed (non-fatal)");
   }
 }
 
@@ -152,10 +162,12 @@ function launchTmux(session: Session, opts?: LaunchOptions): LaunchResult {
     const child = spawn("tmux", args, { detached: true, stdio: "ignore" });
     child.on("error", (e) => debugLog(`tmux: spawn error — ${e.message}`));
     child.unref();
+    const attachCmd = `tmux attach -t ${sessionName}`;
+    copyToClipboard(attachCmd);
     return {
       success: true,
       mode: "spawned",
-      message: `Started detached tmux session ${sessionName} — attach with: tmux attach -t ${sessionName}`,
+      message: `Detached tmux session ${sessionName} — "${attachCmd}" copied to clipboard`,
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "tmux spawn failed";
