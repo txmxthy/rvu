@@ -59,6 +59,7 @@ export function parseTimeRange(input: string): { since: Date; until: Date } {
 export function applyFilters(
   sessions: Session[],
   filter: FilterOptions,
+  tagsGetter?: (sessionId: string) => string[],
 ): Session[] {
   return sessions.filter((s) => {
     const modified = new Date(s.modified);
@@ -84,7 +85,13 @@ export function applyFilters(
       const q = filter.search.toLowerCase();
       const haystack =
         `${s.firstPrompt} ${s.summary} ${s.gitBranch} ${s.projectName}`.toLowerCase();
-      if (!haystack.includes(q)) return false;
+      if (haystack.includes(q)) return true;
+      // Also match against session tags if a getter is provided
+      if (tagsGetter) {
+        const tags = tagsGetter(s.sessionId);
+        if (tags.some((tag) => tag.toLowerCase().includes(q))) return true;
+      }
+      return false;
     }
 
     return true;

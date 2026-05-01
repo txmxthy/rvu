@@ -26,6 +26,7 @@ export function HelpOverlay({ width, height }: { width: number; height: number }
     ["s", "cycle sort: recent → count → cost → a–z"],
     ["t", "trends & calendar (m: chart metric, M: heatmap metric)"],
     ["v", "preview session transcript (Enter to resume)"],
+    ["#", "tag session (wip / blocked / review / shipped / starred)"],
     ["T", "toggle show empty/ghost sessions"],
     ["M", "load metrics for visible sessions"],
     ["L", "cycle launcher (inline → tmux → workmux → workmux sandbox)"],

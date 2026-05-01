@@ -54,6 +54,8 @@ import { PreviewPane } from "./preview-pane.js";
 import type { PreviewTarget } from "./preview-pane.js";
 import { StatusBar } from "./status-bar.js";
 import { HelpOverlay } from "./help.js";
+import { TagPicker } from "./tag-picker.js";
+import { loadTags, toggleTag } from "../data/tags.js";
 
 // ============================================================================
 // Hooks
@@ -162,6 +164,8 @@ function App({
   const [flash, setFlash] = useState<string | null>(null);
   const [scopeMode, setScopeMode] = useState<ScopeMode>(initialScope ?? "work");
   const patterns = personalPatterns ?? ["personal"];
+  const [tagsMap, setTagsMap] = useState<Record<string, string[]>>({});
+  const [tagPickerSession, setTagPickerSession] = useState<Session | null>(null);
 
   // Resolve launcher + sandbox from config
   useEffect(() => {
@@ -173,6 +177,11 @@ function App({
       setSandboxEnabled(cfg.sandbox ?? false);
     })();
     return () => { cancelled = true; };
+  }, []);
+
+  // Load tags on mount
+  useEffect(() => {
+    loadTags().then(setTagsMap);
   }, []);
 
   // Auto-dismiss flash
@@ -238,7 +247,8 @@ function App({
   // Load sessions
   useEffect(() => {
     setLoading(true);
-    scanAllSessions(filter).then((scanned) => {
+    const tagsGetterRef = (sessionId: string) => tagsMap[sessionId] ?? [];
+    scanAllSessions(filter, filter.search ? tagsGetterRef : undefined).then((scanned) => {
       let p = herePath ? filterByHere(scanned, herePath) : scanned;
       p = filterByScope(p, scopeMode, patterns);
       if (demo) p = sanitizeProjects(p);
@@ -376,6 +386,7 @@ function App({
   // ========================================================================
 
   useInput((input, key) => {
+    if (tagPickerSession) return;
     if (previewSession) return;
 
     if (trendsMode) {
@@ -441,6 +452,7 @@ function App({
     if (input === "T") { setShowTrivial((v) => !v); return; }
     if (input === "t") { setTrendsMode(true); void loadCalendarData(); return; }
     if (input === "v") { const row = rows[selectedIndex]; if (row?.kind === "session") setPreviewSession(row.session); return; }
+    if (input === "#") { const row = rows[selectedIndex]; if (row?.kind === "session") setTagPickerSession(row.session); return; }
     if (input === "W") {
       const next = nextScopeMode(scopeMode);
       setScopeMode(next);
@@ -536,6 +548,18 @@ function App({
         <Box paddingX={2} paddingY={1}>
           <HelpOverlay width={termWidth} height={listHeight} />
         </Box>
+      ) : tagPickerSession ? (
+        <Box paddingX={2} paddingY={1}>
+          <TagPicker
+            session={tagPickerSession}
+            currentTags={tagsMap[tagPickerSession.sessionId] ?? []}
+            onToggle={(tag) => {
+              const sessionId = tagPickerSession.sessionId;
+              toggleTag(sessionId, tag).then((updated) => setTagsMap(updated));
+            }}
+            onClose={() => setTagPickerSession(null)}
+          />
+        </Box>
       ) : (
         <Box flexDirection="row">
           <Box flexDirection="column" width={leftWidth}>
@@ -548,6 +572,7 @@ function App({
               scrollOffset={scrollOffset}
               searchQuery={searchQuery}
               metricsMap={metricsMap}
+              tagsMap={tagsMap}
             />
           </Box>
           {wide && (

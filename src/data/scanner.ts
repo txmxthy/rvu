@@ -93,6 +93,7 @@ async function scanProjectDir(
   dir: string,
   filter: FilterOptions,
   rvuSummaries: Map<string, string>,
+  tagsGetter?: (sessionId: string) => string[],
 ): Promise<Project | null> {
   const dirPath = join(projectsDir, dir);
   const now = Date.now();
@@ -238,7 +239,7 @@ async function scanProjectDir(
     }
   }
 
-  const filtered = applyFilters(sessions, filter);
+  const filtered = applyFilters(sessions, filter, tagsGetter);
   if (filtered.length === 0) return null;
 
   // Sort by modified descending
@@ -307,6 +308,7 @@ function mergeWorktreeProjects(projects: Project[]): Project[] {
 
 export async function scanAllSessions(
   filter: FilterOptions,
+  tagsGetter?: (sessionId: string) => string[],
 ): Promise<Project[]> {
   const projectsDir = join(getClaudeDir(), "projects");
 
@@ -319,7 +321,7 @@ export async function scanAllSessions(
 
   const rvuSummaries = await loadAllSummaries();
   const results = await Promise.all(
-    dirs.map((dir) => scanProjectDir(projectsDir, dir, filter, rvuSummaries)),
+    dirs.map((dir) => scanProjectDir(projectsDir, dir, filter, rvuSummaries, tagsGetter)),
   );
 
   const projects = results.filter((p): p is Project => p !== null);
