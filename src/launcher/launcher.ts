@@ -32,14 +32,16 @@ function debugLog(msg: string): void {
 
 export interface LaunchResult {
   success: boolean;
-  mode: "inline" | "spawned" | "noop";
+  mode: "inline" | "spawned" | "noop" | "confirm";
   message?: string;
   error?: string;
+  confirmBranch?: string;
 }
 
 export interface LaunchOptions {
   fork?: boolean;
   sandbox?: boolean;
+  forceCreate?: boolean;
 }
 
 function resolveCwd(session: Session): string {
@@ -220,6 +222,18 @@ function launchWorkmux(session: Session, opts?: LaunchOptions): LaunchResult {
   // workmux add creates a proper worktree with split panes, hooks, and
   // copies unstaged files from the main repo.
   if (branch) {
+    // Ask for confirmation before creating a new worktree, unless caller
+    // has already confirmed via forceCreate.
+    if (!opts?.forceCreate) {
+      debugLog(`workmux: no worktree for branch="${branch}", requesting confirm`);
+      return {
+        success: true,
+        mode: "confirm",
+        message: `No worktree for "${branch}". Create?`,
+        confirmBranch: branch,
+      };
+    }
+
     const addArgs = ["add", branch, "-p", resumeCmd];
     if (sandbox) addArgs.push("--sandbox");
     debugLog(`workmux: creating worktree: workmux ${addArgs.join(" ")}`);
