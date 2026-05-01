@@ -554,4 +554,37 @@ sandbox
   .description("Remove sandbox image and back up config")
   .action(() => sandboxDestroy());
 
+// Share: anonymised HTML export
+program
+  .command("share")
+  .description("Generate anonymised HTML usage report")
+  .option("--since <duration>", "Time filter", "30 days")
+  .option("--output <path>", "Write to file instead of stdout")
+  .action(async (opts: { since: string; output?: string }) => {
+    const range = parseTimeRange(opts.since);
+    let projects = await scanAllSessions(range);
+    projects = filterByScope(projects, globalScope, personalPatterns);
+    const sessions = flattenSessions(projects);
+    // Warm metrics
+    const queue = [...sessions];
+    async function worker(): Promise<void> {
+      while (queue.length > 0) {
+        const s = queue.shift();
+        if (s) try { await enrichSession(s); } catch { /* skip */ }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(4, queue.length) }, () => worker()));
+
+    const { generateShareHtml } = await import("./data/share.js");
+    const html = generateShareHtml(projects, getSessionMetricsCache(), range.since, range.until);
+
+    if (opts.output) {
+      const { writeFile } = await import("node:fs/promises");
+      await writeFile(opts.output, html);
+      console.error(chalk.dim(`Wrote ${opts.output}`));
+    } else {
+      process.stdout.write(html);
+    }
+  });
+
 program.parse();
