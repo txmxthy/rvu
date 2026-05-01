@@ -28,6 +28,7 @@ import {
 import { shortProjectName } from "./format.js";
 import { sortProjects, nextSortMode } from "../data/sort.js";
 import type { SortMode } from "../data/sort.js";
+import { loadPins, togglePin } from "../data/pins.js";
 import { launchSession } from "../launcher/launcher.js";
 import type { LauncherKind, ScopeMode } from "../config/config.js";
 import { getConfig, saveConfig, LAUNCHER_DISPLAY, nextScopeMode } from "../config/config.js";
@@ -161,6 +162,7 @@ function App({
   const [sandboxEnabled, setSandboxEnabled] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [scopeMode, setScopeMode] = useState<ScopeMode>(initialScope ?? "work");
+  const [pinnedIds, setPinnedIds] = useState<Set<string>>(new Set());
   const patterns = personalPatterns ?? ["personal"];
 
   // Resolve launcher + sandbox from config
@@ -173,6 +175,11 @@ function App({
       setSandboxEnabled(cfg.sandbox ?? false);
     })();
     return () => { cancelled = true; };
+  }, []);
+
+  // Load pins on mount
+  useEffect(() => {
+    loadPins().then((pins) => setPinnedIds(pins));
   }, []);
 
   // Auto-dismiss flash
@@ -218,8 +225,8 @@ function App({
         }),
       }))
       .filter((p) => p.sessions.length > 0);
-    return sortProjects(filtered, sortMode, getSessionMetricsCache());
-  }, [rawProjects, sortMode, summaryRefresh, showTrivial, metricsVersion]);
+    return sortProjects(filtered, sortMode, getSessionMetricsCache(), pinnedIds);
+  }, [rawProjects, sortMode, summaryRefresh, showTrivial, metricsVersion, pinnedIds]);
 
   const rows = useMemo(() => buildRows(projects, collapsed), [projects, collapsed]);
 
@@ -436,6 +443,17 @@ function App({
     }
     if (input === " ") { const row = rows[selectedIndex]; if (row?.kind === "project") toggleCollapsed(row.project); return; }
     if (input === "s") { setSortMode((m) => nextSortMode(m)); return; }
+    if (input === "P") {
+      const row = rows[selectedIndex];
+      if (row?.kind === "session") {
+        togglePin(row.session.sessionId).then((pins) => {
+          setPinnedIds(new Set(pins));
+          const isPinned = pins.has(row.session.sessionId);
+          setFlash(isPinned ? "pinned 📌" : "unpinned");
+        });
+      }
+      return;
+    }
     if (input === "M") { batchCompute(); return; }
     if (input === "S") { batchSummarize(); return; }
     if (input === "T") { setShowTrivial((v) => !v); return; }
@@ -548,6 +566,7 @@ function App({
               scrollOffset={scrollOffset}
               searchQuery={searchQuery}
               metricsMap={metricsMap}
+              pinnedIds={pinnedIds}
             />
           </Box>
           {wide && (
