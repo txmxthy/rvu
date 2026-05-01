@@ -23,6 +23,7 @@ export function HelpOverlay({ width, height }: { width: number; height: number }
     ["Space / h / l", "collapse / expand project"],
     ["zc / zo / za", "collapse all / expand all / toggle"],
     ["/", "search (esc to clear)"],
+    ["f", "fuzzy finder (search all sessions)"],
     ["s", "cycle sort: recent → count → cost → a–z"],
     ["t", "trends & calendar (m: chart metric, M: heatmap metric)"],
     ["v", "preview session transcript (Enter to resume)"],

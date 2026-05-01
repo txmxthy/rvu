@@ -54,6 +54,7 @@ import { PreviewPane } from "./preview-pane.js";
 import type { PreviewTarget } from "./preview-pane.js";
 import { StatusBar } from "./status-bar.js";
 import { HelpOverlay } from "./help.js";
+import { FuzzyFinder } from "./fuzzy.js";
 
 // ============================================================================
 // Hooks
@@ -155,6 +156,7 @@ function App({
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [showHelp, setShowHelp] = useState(false);
+  const [fuzzyMode, setFuzzyMode] = useState(false);
   const [pendingG, setPendingG] = useState(false);
   const [pendingZ, setPendingZ] = useState(false);
   const [launcherKind, setLauncherKind] = useState<LauncherKind>("inline");
@@ -376,6 +378,7 @@ function App({
   // ========================================================================
 
   useInput((input, key) => {
+    if (fuzzyMode) return;
     if (previewSession) return;
 
     if (trendsMode) {
@@ -410,6 +413,7 @@ function App({
       return;
     }
 
+    if (input === "f") { setFuzzyMode(true); return; }
     if (input === "q") { exit(); return; }
     if (input === "?") { setShowHelp(true); return; }
     if (input === "/") { setSearchMode(true); setSearchQuery(""); return; }
@@ -536,6 +540,22 @@ function App({
         <Box paddingX={2} paddingY={1}>
           <HelpOverlay width={termWidth} height={listHeight} />
         </Box>
+      ) : fuzzyMode ? (
+        <FuzzyFinder
+          sessions={rawProjects.flatMap(p => p.sessions)}
+          width={termWidth}
+          height={listHeight}
+          onSelect={(session) => {
+            setFuzzyMode(false);
+            // Find the session in rows and jump to it
+            const idx = rows.findIndex(r => r.kind === "session" && r.session.sessionId === session.sessionId);
+            if (idx >= 0) {
+              const row = rows[idx];
+              if (row) setSelectedIndex(idx);
+            }
+          }}
+          onClose={() => setFuzzyMode(false)}
+        />
       ) : (
         <Box flexDirection="row">
           <Box flexDirection="column" width={leftWidth}>
