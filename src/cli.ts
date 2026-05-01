@@ -3,6 +3,7 @@ import chalk from "chalk";
 import { parseTimeRange, getFilterLabel, filterByHere, filterByScope } from "./data/filter.js";
 import { scanAllSessions, totalSessionCount, flattenSessions } from "./data/scanner.js";
 import { renderDashboard } from "./ui/dashboard.js";
+import { runPicker } from "./ui/picker.js";
 import type { FilterOptions } from "./types.js";
 import type { SortMode } from "./data/sort.js";
 import { SORT_MODES } from "./data/sort.js";
@@ -553,5 +554,50 @@ sandbox
   .command("destroy")
   .description("Remove sandbox image and back up config")
   .action(() => sandboxDestroy());
+
+// Pick: interactive session picker, prints result to stdout for piping
+program
+  .command("pick")
+  .description("Pick a session interactively (prints to stdout for piping)")
+  .option("--since <duration>", "Time filter", "7 days")
+  .option("--branch <branch>", "Filter by git branch")
+  .option("--project <name>", "Filter by project name")
+  .option("--here", "Scope to sessions from current directory")
+  .option("--format <fmt>", "Output: id | json | resume-cmd", "id")
+  .action(async (opts: {
+    since: string;
+    branch?: string;
+    project?: string;
+    here?: boolean;
+    format: string;
+  }) => {
+    const { filter } = buildFilter(opts);
+    let projects = await scanAllSessions(filter);
+    if (opts.here || globalHere) projects = filterByHere(projects, process.cwd());
+    projects = filterByScope(projects, globalScope, personalPatterns);
+    const sessions = flattenSessions(projects);
+
+    if (sessions.length === 0) {
+      process.stderr.write(chalk.dim("No sessions found. Try a wider filter.\n"));
+      process.exit(1);
+    }
+
+    const session = await runPicker(sessions);
+
+    if (!session) {
+      // User cancelled — exit cleanly with no stdout output
+      process.exit(1);
+    }
+
+    const fmt = opts.format.toLowerCase();
+    if (fmt === "json") {
+      process.stdout.write(JSON.stringify(session, null, 2) + "\n");
+    } else if (fmt === "resume-cmd") {
+      process.stdout.write(`claude --resume ${session.sessionId}\n`);
+    } else {
+      // default: id
+      process.stdout.write(session.sessionId + "\n");
+    }
+  });
 
 program.parse();
