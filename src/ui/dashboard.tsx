@@ -44,6 +44,8 @@ import {
 } from "../data/aggregation.js";
 import type { HeatmapMetric } from "../data/aggregation.js";
 import { ACCENT, ACCENT_SOFT, MUTED, DANGER, c } from "./theme.js";
+import { buildChains, getChainForSession } from "../data/chains.js";
+import type { ChainNode } from "../data/chains.js";
 
 // Extracted components
 import { Overview } from "./overview.js";
@@ -161,6 +163,7 @@ function App({
   const [sandboxEnabled, setSandboxEnabled] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [scopeMode, setScopeMode] = useState<ScopeMode>(initialScope ?? "work");
+  const [chainNode, setChainNode] = useState<ChainNode | null>(null);
   const patterns = personalPatterns ?? ["personal"];
 
   // Resolve launcher + sandbox from config
@@ -249,6 +252,8 @@ function App({
       setMetrics(null);
       setLoading(false);
       void warmMetricsInBackground(p);
+      const allSessions = p.flatMap((proj) => proj.sessions);
+      void buildChains(allSessions);
     });
   }, [filter, scopeMode]);
 
@@ -282,7 +287,12 @@ function App({
 
   // Compute metrics for selected row
   useEffect(() => {
-    if (!selectedRow) { setMetrics(null); setMetricsLoading(false); return; }
+    if (!selectedRow) { setMetrics(null); setMetricsLoading(false); setChainNode(null); return; }
+    if (selectedRow.kind === "session") {
+      setChainNode(getChainForSession(selectedRow.session.sessionId) ?? null);
+    } else {
+      setChainNode(null);
+    }
     let cancelled = false;
     setMetrics(null);
     setMetricsLoading(true);
@@ -558,6 +568,7 @@ function App({
               spinner={spinner}
               width={rightWidth}
               height={listHeight}
+              chainNode={chainNode ?? undefined}
             />
           )}
         </Box>
