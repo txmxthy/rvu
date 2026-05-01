@@ -29,7 +29,7 @@ import { shortProjectName } from "./format.js";
 import { sortProjects, nextSortMode } from "../data/sort.js";
 import type { SortMode } from "../data/sort.js";
 import { launchSession } from "../launcher/launcher.js";
-import type { LauncherKind, ScopeMode } from "../config/config.js";
+import type { LauncherKind, ScopeMode, Config } from "../config/config.js";
 import { getConfig, saveConfig, LAUNCHER_DISPLAY, nextScopeMode } from "../config/config.js";
 import { summarizeBatch } from "../data/summaries.js";
 import { sanitizeProjects } from "../data/demo.js";
@@ -160,10 +160,11 @@ function App({
   const [launcherKind, setLauncherKind] = useState<LauncherKind>("inline");
   const [sandboxEnabled, setSandboxEnabled] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
+  const [budget, setBudget] = useState<Config["budget"]>(undefined);
   const [scopeMode, setScopeMode] = useState<ScopeMode>(initialScope ?? "work");
   const patterns = personalPatterns ?? ["personal"];
 
-  // Resolve launcher + sandbox from config
+  // Resolve launcher + sandbox + budget from config
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -171,6 +172,7 @@ function App({
       if (cancelled) return;
       setLauncherKind(initialLauncher ?? cfg.launcher ?? "inline");
       setSandboxEnabled(cfg.sandbox ?? false);
+      setBudget(cfg.budget ?? undefined);
     })();
     return () => { cancelled = true; };
   }, []);
@@ -454,6 +456,28 @@ function App({
       void saveConfig({ launcher: next.launcher, sandbox: next.sandbox });
       setFlash(`launcher: ${next.label}`); return;
     }
+    if (input === "B") {
+      if (!budget) { setFlash("no budget set — use: rvu budget --daily N"); return; }
+      const parts: string[] = [];
+      const lower = sinceLabel.toLowerCase();
+      if (budget.daily != null) {
+        const pct = budget.daily > 0 ? (overviewStats.totalCost / budget.daily) * 100 : 0;
+        const marker = lower.includes("today") ? " ◀" : "";
+        parts.push(`daily $${overviewStats.totalCost.toFixed(2)}/$${budget.daily} (${pct.toFixed(0)}%)${marker}`);
+      }
+      if (budget.weekly != null) {
+        const pct = budget.weekly > 0 ? (overviewStats.totalCost / budget.weekly) * 100 : 0;
+        const marker = (lower.includes("week") || lower === "7 days") ? " ◀" : "";
+        parts.push(`weekly $${overviewStats.totalCost.toFixed(2)}/$${budget.weekly} (${pct.toFixed(0)}%)${marker}`);
+      }
+      if (budget.monthly != null) {
+        const pct = budget.monthly > 0 ? (overviewStats.totalCost / budget.monthly) * 100 : 0;
+        const marker = lower.includes("month") ? " ◀" : "";
+        parts.push(`monthly $${overviewStats.totalCost.toFixed(2)}/$${budget.monthly} (${pct.toFixed(0)}%)${marker}`);
+      }
+      setFlash(parts.join("  |  "));
+      return;
+    }
     if (input === "1") { const n = nextPeriod(periodIndex, -1); if (n !== periodIndex) { setPeriodIndex(n); switchFilter(PERIOD_CYCLE[n]!); } return; }
     if (input === "2") { const d = defaultPeriodIndex(); setPeriodIndex(d); switchFilter(PERIOD_CYCLE[d]!); return; }
     if (input === "3") { const n = nextPeriod(periodIndex, 1); if (n !== periodIndex) { setPeriodIndex(n); switchFilter(PERIOD_CYCLE[n]!); } return; }
@@ -539,7 +563,7 @@ function App({
       ) : (
         <Box flexDirection="row">
           <Box flexDirection="column" width={leftWidth}>
-            <Overview stats={overviewStats} />
+            <Overview stats={overviewStats} budget={budget} periodLabel={sinceLabel} />
             <SessionList
               rows={rows}
               selectedIndex={selectedIndex}

@@ -28,6 +28,7 @@ export function HelpOverlay({ width, height }: { width: number; height: number }
     ["v", "preview session transcript (Enter to resume)"],
     ["T", "toggle show empty/ghost sessions"],
     ["M", "load metrics for visible sessions"],
+    ["B", "show budget status"],
     ["L", "cycle launcher (inline → tmux → workmux → workmux sandbox)"],
     ["S", "generate summaries (spawns claude -p)"],
     ["1 / 3", "step period shorter / longer (today → 7d → 30d → 3m → 6m → 1y → all)"],

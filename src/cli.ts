@@ -519,6 +519,31 @@ program
     console.log(chalk.dim(`Config: ${configPath()}`));
   });
 
+// Budget subcommand: set / show / clear cost budget alerts
+program
+  .command("budget")
+  .description("Set cost budget alerts (USD)")
+  .option("--daily <amount>", "Daily budget in USD")
+  .option("--weekly <amount>", "Weekly budget in USD")
+  .option("--monthly <amount>", "Monthly budget in USD")
+  .option("--clear", "Clear all budget settings")
+  .action(async (opts) => {
+    if (opts.clear) { await saveConfig({ budget: null }); console.log(chalk.dim("Budget cleared")); return; }
+    const budget: Record<string, number> = {};
+    if (opts.daily) budget.daily = parseFloat(opts.daily);
+    if (opts.weekly) budget.weekly = parseFloat(opts.weekly);
+    if (opts.monthly) budget.monthly = parseFloat(opts.monthly);
+    if (Object.keys(budget).length === 0) {
+      const cfg = await getConfig();
+      if (!cfg.budget) { console.log(chalk.dim("No budget set. Use --daily, --weekly, or --monthly.")); return; }
+      // Show current
+      for (const [k, v] of Object.entries(cfg.budget)) console.log(`${k}: $${v}`);
+      return;
+    }
+    await saveConfig({ budget });
+    console.log(chalk.dim("Budget saved:"), budget);
+  });
+
 // Sandbox subcommand group
 const sandbox = program
   .command("sandbox")
