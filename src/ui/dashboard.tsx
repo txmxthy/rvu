@@ -44,6 +44,7 @@ import {
 } from "../data/aggregation.js";
 import type { HeatmapMetric } from "../data/aggregation.js";
 import { ACCENT, ACCENT_SOFT, MUTED, DANGER, c } from "./theme.js";
+import { useMouse } from "./use-mouse.js";
 
 // Extracted components
 import { Overview } from "./overview.js";
@@ -353,6 +354,20 @@ function App({
     if (next < scrollOffset) setScrollOffset(next);
     else if (next >= scrollOffset + listHeight - 1) setScrollOffset(Math.max(0, next - listHeight + 2));
   }, [rows.length, selectedIndex, scrollOffset, listHeight]);
+
+  const mouseEvent = useMouse();
+
+  useEffect(() => {
+    if (!mouseEvent) return;
+    if (mouseEvent.type === "wheel-up") { moveSelection(-1); return; }
+    if (mouseEvent.type === "wheel-down") { moveSelection(1); return; }
+    if (mouseEvent.type === "press") {
+      // Header takes ~1 line, overview ~3 lines = offset 4
+      const listOffset = 4;
+      const rowIdx = scrollOffset + (mouseEvent.y - listOffset);
+      if (rowIdx >= 0 && rowIdx < rows.length) setSelectedIndex(rowIdx);
+    }
+  }, [mouseEvent]);
 
   const toggleCollapsed = useCallback((project: Project) => {
     setCollapsed((prev) => {
