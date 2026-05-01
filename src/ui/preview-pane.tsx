@@ -186,6 +186,7 @@ export function PreviewPane({
   spinner,
   width,
   height,
+  prInfo,
 }: {
   target: PreviewTarget | null;
   metrics: SessionMetrics | null;
@@ -193,6 +194,7 @@ export function PreviewPane({
   spinner: string;
   width: number;
   height: number;
+  prInfo?: { number: number; title: string; state: string; url: string } | null;
 }) {
   if (!target) {
     return (
@@ -225,6 +227,13 @@ export function PreviewPane({
               <Text color={c(MUTED)}>Dir:      </Text>
               <Text>{truncate(target.session.projectPath, maxW - 10)}</Text>
             </Box>
+            {prInfo && (
+              <Box>
+                <Text color={c(MUTED)}>PR:       </Text>
+                <Text color={c(SUCCESS)}>#{prInfo.number}</Text>
+                <Text color={c(MUTED)}> ({prInfo.state}) — {truncate(prInfo.title, maxW - 20)}</Text>
+              </Box>
+            )}
             <Box>
               <Text color={c(MUTED)}>Duration: </Text>
               <Text>{formatDuration(target.session.created, target.session.modified)}</Text>
