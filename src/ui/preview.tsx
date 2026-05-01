@@ -26,6 +26,7 @@ export interface TranscriptPreviewProps {
   height: number;
   onResume: () => void;
   onClose: () => void;
+  onFork: () => void;
 }
 
 // Rendered as lines; each turn can expand into many lines after wrapping.
@@ -85,6 +86,7 @@ export function TranscriptPreview({
   height,
   onResume,
   onClose,
+  onFork,
 }: TranscriptPreviewProps) {
   const [turns, setTurns] = useState<TranscriptTurn[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -155,6 +157,10 @@ export function TranscriptPreview({
       setScroll(maxScroll);
       return;
     }
+    if (input === "F") {
+      onFork();
+      return;
+    }
   });
 
   const visibleLines = lines.slice(clampedScroll, clampedScroll + contentHeight);
@@ -222,6 +228,7 @@ export function TranscriptPreview({
           <Text bold color={c(ACCENT_SOFT)}>j/k</Text> scroll{"  "}
           <Text bold color={c(ACCENT_SOFT)}>g/G</Text> top/bottom{"  "}
           <Text bold color={c(ACCENT_SOFT)}>Enter</Text> resume{"  "}
+          <Text bold color={c(ACCENT_SOFT)}>F</Text> fork{"  "}
           <Text bold color={c(ACCENT_SOFT)}>Esc</Text> back
         </Text>
         {session.isActive && <Text color={c(SUCCESS)}>LIVE</Text>}

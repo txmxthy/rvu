@@ -505,6 +505,21 @@ function App({
           height={listHeight}
           onResume={() => { const s = previewSession; setPreviewSession(null); performLaunch(s); }}
           onClose={() => setPreviewSession(null)}
+          onFork={() => {
+            const s = previewSession;
+            if (!s) return;
+            setPreviewSession(null);
+            setFlash("Forking session…");
+            const kind = launcherKind;
+            const sandbox = sandboxEnabled && kind === "workmux";
+            if (kind === "inline") {
+              exit();
+              setTimeout(() => { launchSession(s, "inline", { fork: true }); process.exit(0); }, 50);
+              return;
+            }
+            const result = launchSession(s, kind, { fork: true, sandbox });
+            setFlash(result.error ? `error: ${result.error}` : result.message ?? "forked");
+          }}
         />
       ) : trendsMode ? (
         <TrendsView
