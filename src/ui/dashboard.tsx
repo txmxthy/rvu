@@ -35,6 +35,9 @@ import { summarizeBatch } from "../data/summaries.js";
 import { sanitizeProjects } from "../data/demo.js";
 import { TrendsView, nextTrendsMetric } from "./trends.js";
 import type { TrendsMetric } from "./trends.js";
+import { WorktreeView } from "./worktree-view.js";
+import { scanWorktrees } from "../data/worktree-scanner.js";
+import type { WorktreeInfo } from "../data/worktree-scanner.js";
 import { TranscriptPreview } from "./preview.js";
 import {
   aggregateByDay,
@@ -150,6 +153,8 @@ function App({
   const [calendarLoading, setCalendarLoading] = useState(false);
   const [trendsMode, setTrendsMode] = useState(false);
   const [trendsMetric, setTrendsMetric] = useState<TrendsMetric>("cost");
+  const [worktreeMode, setWorktreeMode] = useState(false);
+  const [worktrees, setWorktrees] = useState<WorktreeInfo[]>([]);
   const [previewSession, setPreviewSession] = useState<Session | null>(null);
   const [searchMode, setSearchMode] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -387,6 +392,8 @@ function App({
       return;
     }
 
+    if (worktreeMode) return;
+
     if (showHelp) { setShowHelp(false); return; }
 
     if (searchMode) {
@@ -440,6 +447,7 @@ function App({
     if (input === "S") { batchSummarize(); return; }
     if (input === "T") { setShowTrivial((v) => !v); return; }
     if (input === "t") { setTrendsMode(true); void loadCalendarData(); return; }
+    if (input === "w") { setWorktreeMode(true); setWorktrees(scanWorktrees(rawProjects)); return; }
     if (input === "v") { const row = rows[selectedIndex]; if (row?.kind === "session") setPreviewSession(row.session); return; }
     if (input === "W") {
       const next = nextScopeMode(scopeMode);
@@ -518,6 +526,13 @@ function App({
           calendarByDay={calendarByDay}
           calendarMetric={calendarMetric}
           calendarLoading={calendarLoading}
+        />
+      ) : worktreeMode ? (
+        <WorktreeView
+          worktrees={worktrees}
+          width={termWidth}
+          height={listHeight}
+          onClose={() => setWorktreeMode(false)}
         />
       ) : loading ? (
         <Box paddingX={2} paddingY={1}>

@@ -25,6 +25,7 @@ export function HelpOverlay({ width, height }: { width: number; height: number }
     ["/", "search (esc to clear)"],
     ["s", "cycle sort: recent → count → cost → a–z"],
     ["t", "trends & calendar (m: chart metric, M: heatmap metric)"],
+    ["w", "worktree health view"],
     ["v", "preview session transcript (Enter to resume)"],
     ["T", "toggle show empty/ghost sessions"],
     ["M", "load metrics for visible sessions"],
