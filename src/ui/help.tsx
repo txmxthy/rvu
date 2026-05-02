@@ -61,7 +61,6 @@ export function HelpOverlay({ width, height }: { width: number; height: number }
     ["v", "preview transcript"],
     ["F (in v)", "fork session"],
     ["t", "trends & calendar"],
-    ["w", "worktree health"],
     ["P", "pin/unpin session"],
     ["#", "tag session"],
     ["B", "budget status"],

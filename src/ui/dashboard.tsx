@@ -36,9 +36,6 @@ import { summarizeBatch, setSummary } from "../data/summaries.js";
 import { sanitizeProjects } from "../data/demo.js";
 import { TrendsView, nextTrendsMetric } from "./trends.js";
 import type { TrendsMetric } from "./trends.js";
-import { WorktreeView } from "./worktree-view.js";
-import { scanWorktrees } from "../data/worktree-scanner.js";
-import type { WorktreeInfo } from "../data/worktree-scanner.js";
 import { TranscriptPreview } from "./preview.js";
 import {
   aggregateByDay,
@@ -63,7 +60,6 @@ import { PreviewPane } from "./preview-pane.js";
 import type { PreviewTarget } from "./preview-pane.js";
 import { StatusBar } from "./status-bar.js";
 import { HelpOverlay } from "./help.js";
-import { Breadcrumb } from "./breadcrumb.js";
 import { TagPicker } from "./tag-picker.js";
 import { loadTags, toggleTag } from "../data/tags.js";
 import { FuzzyFinder } from "./fuzzy.js";
@@ -163,8 +159,6 @@ function App({
   const [calendarLoading, setCalendarLoading] = useState(false);
   const [trendsMode, setTrendsMode] = useState(false);
   const [trendsMetric, setTrendsMetric] = useState<TrendsMetric>("cost");
-  const [worktreeMode, setWorktreeMode] = useState(false);
-  const [worktrees, setWorktrees] = useState<WorktreeInfo[]>([]);
   const [previewSession, setPreviewSession] = useState<Session | null>(null);
   const [searchMode, setSearchMode] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -273,7 +267,7 @@ function App({
   const leftWidth = wide ? Math.floor(termWidth * 0.55) : termWidth;
   const rightWidth = wide ? termWidth - leftWidth : 0;
   const overviewLines = !trendsMode ? 3 : 0;
-  const listHeight = Math.max(5, termHeight - 3);
+  const listHeight = Math.max(5, termHeight - 2);
   const spinner = useSpinner(metricsLoading);
 
   // Load sessions
@@ -484,8 +478,6 @@ function App({
       return;
     }
 
-    if (worktreeMode) return;
-
     if (showHelp) { setShowHelp(false); return; }
 
     if (searchMode) {
@@ -577,7 +569,6 @@ function App({
     if (input === "S") { batchSummarize(); return; }
     if (input === "T") { setShowTrivial((v) => !v); return; }
     if (input === "t") { setTrendsMode(true); void loadCalendarData(); return; }
-    if (input === "w") { setWorktreeMode(true); setWorktrees(scanWorktrees(rawProjects)); return; }
     if (input === "v") { const row = rows[selectedIndex]; if (row?.kind === "session") setPreviewSession(row.session); return; }
     if (input === "#") { const row = rows[selectedIndex]; if (row?.kind === "session") setTagPickerSession(row.session); return; }
     if (input === "W") {
@@ -661,8 +652,6 @@ function App({
         scopeMode={scopeMode}
       />
 
-      <Breadcrumb selectedRow={selectedRow ?? null} />
-
       {previewSession ? (
         <TranscriptPreview
           session={previewSession}
@@ -698,13 +687,6 @@ function App({
           calendarByDay={calendarByDay}
           calendarMetric={calendarMetric}
           calendarLoading={calendarLoading}
-        />
-      ) : worktreeMode ? (
-        <WorktreeView
-          worktrees={worktrees}
-          width={termWidth}
-          height={listHeight}
-          onClose={() => setWorktreeMode(false)}
         />
       ) : loading ? (
         <Box paddingX={2} paddingY={1}>
