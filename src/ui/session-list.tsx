@@ -115,6 +115,7 @@ export function SessionList({
   scrollOffset,
   searchQuery,
   metricsMap,
+  pinnedIds,
 }: {
   rows: Row[];
   selectedIndex: number;
@@ -123,6 +124,7 @@ export function SessionList({
   scrollOffset: number;
   searchQuery: string;
   metricsMap: Map<string, SessionMetrics>;
+  pinnedIds?: Set<string>;
 }) {
   const visibleRows = rows.slice(scrollOffset, scrollOffset + height);
 
@@ -190,7 +192,8 @@ export function SessionList({
 
         const { glyph, color: iconColor } = iconForKind(row.session.titleKind);
         const cursor = selected ? "  ❯ " : "    ";
-        const titleText = row.session.title || row.session.sessionId.slice(0, 8);
+        const isPinned = pinnedIds?.has(row.session.sessionId) ?? false;
+        const titleText = (isPinned ? "📌 " : "") + (row.session.title || row.session.sessionId.slice(0, 8));
         const metrics = metricsMap.get(row.session.sessionId);
         const nameParts = highlightMatches(titleText, searchQuery);
 

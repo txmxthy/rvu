@@ -20,11 +20,12 @@ export function sortProjects(
   projects: Project[],
   mode: SortMode,
   metricsMap?: Map<string, SessionMetrics>,
+  pinnedIds?: Set<string>,
 ): Project[] {
   // Sort sessions within each project first
   const sorted = projects.map((p) => ({
     ...p,
-    sessions: sortSessions(p.sessions, mode, metricsMap),
+    sessions: sortSessions(p.sessions, mode, metricsMap, pinnedIds),
   }));
 
   // Then sort projects
@@ -52,6 +53,7 @@ function sortSessions(
   sessions: Session[],
   mode: SortMode,
   metricsMap?: Map<string, SessionMetrics>,
+  pinnedIds?: Set<string>,
 ): Session[] {
   const list = [...sessions];
   switch (mode) {
@@ -76,6 +78,11 @@ function sortSessions(
         return an.localeCompare(bn);
       });
       break;
+  }
+  if (pinnedIds && pinnedIds.size > 0) {
+    const pinned = list.filter((s) => pinnedIds.has(s.sessionId));
+    const rest = list.filter((s) => !pinnedIds.has(s.sessionId));
+    return [...pinned, ...rest];
   }
   return list;
 }
