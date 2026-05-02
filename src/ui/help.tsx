@@ -27,6 +27,7 @@ export function HelpOverlay({ width, height }: { width: number; height: number }
     ["s", "cycle sort: recent → count → cost → a–z"],
     ["P", "toggle pin (pinned sessions float to top)"],
     ["t", "trends & calendar (m: chart metric, M: heatmap metric)"],
+    ["w", "worktree health view"],
     ["v", "preview session transcript (Enter to resume)"],
     ["F (in preview)", "fork the current session"],
     ["#", "tag session (wip / blocked / review / shipped / starred)"],
