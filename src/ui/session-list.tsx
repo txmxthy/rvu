@@ -15,6 +15,7 @@ import {
   CATEGORY_COLORS,
   c,
 } from "./theme.js";
+import { TAG_COLORS } from "../data/tags.js";
 
 // ============================================================================
 // Row model
@@ -116,6 +117,7 @@ export function SessionList({
   searchQuery,
   metricsMap,
   pinnedIds,
+  tagsMap,
 }: {
   rows: Row[];
   selectedIndex: number;
@@ -125,6 +127,7 @@ export function SessionList({
   searchQuery: string;
   metricsMap: Map<string, SessionMetrics>;
   pinnedIds?: Set<string>;
+  tagsMap?: Record<string, string[]>;
 }) {
   const visibleRows = rows.slice(scrollOffset, scrollOffset + height);
 
@@ -196,6 +199,7 @@ export function SessionList({
         const titleText = (isPinned ? "📌 " : "") + (row.session.title || row.session.sessionId.slice(0, 8));
         const metrics = metricsMap.get(row.session.sessionId);
         const nameParts = highlightMatches(titleText, searchQuery);
+        const sessionTags = tagsMap?.[row.session.sessionId] ?? [];
 
         const branch = row.session.gitBranch
           ? (row.session.isWorktree ? "≡" : "") + truncate(row.session.gitBranch, 12)
@@ -219,6 +223,9 @@ export function SessionList({
                     ),
                   )}
                 </Text>
+                {sessionTags.map((tag) => (
+                  <Text key={tag} color={c(TAG_COLORS[tag] ?? HIGHLIGHT)}>{` [${tag.toUpperCase()}]`}</Text>
+                ))}
               </Text>
             </Box>
             <Box flexShrink={0} marginRight={1}>

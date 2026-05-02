@@ -28,6 +28,7 @@ export function HelpOverlay({ width, height }: { width: number; height: number }
     ["t", "trends & calendar (m: chart metric, M: heatmap metric)"],
     ["v", "preview session transcript (Enter to resume)"],
     ["F (in preview)", "fork the current session"],
+    ["#", "tag session (wip / blocked / review / shipped / starred)"],
     ["T", "toggle show empty/ghost sessions"],
     ["M", "load metrics for visible sessions"],
     ["B", "show budget status"],
