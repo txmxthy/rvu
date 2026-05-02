@@ -7,3 +7,4 @@ dist/
 *.tsbuildinfo
 .idea/ >> .gitignore
 .idea/
+.claude/
