@@ -61,6 +61,7 @@ import { HelpOverlay } from "./help.js";
 import { Breadcrumb } from "./breadcrumb.js";
 import { TagPicker } from "./tag-picker.js";
 import { loadTags, toggleTag } from "../data/tags.js";
+import { FuzzyFinder } from "./fuzzy.js";
 
 // ============================================================================
 // Hooks
@@ -162,6 +163,7 @@ function App({
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [showHelp, setShowHelp] = useState(false);
+  const [fuzzyMode, setFuzzyMode] = useState(false);
   const [pendingG, setPendingG] = useState(false);
   const [pendingZ, setPendingZ] = useState(false);
   const [launcherKind, setLauncherKind] = useState<LauncherKind>("inline");
@@ -427,6 +429,7 @@ function App({
 
   useInput((input, key) => {
     if (tagPickerSession) return;
+    if (fuzzyMode) return;
     if (previewSession) return;
 
     if (pendingLaunch) {
@@ -487,6 +490,7 @@ function App({
       return;
     }
 
+    if (input === "f") { setFuzzyMode(true); return; }
     if (input === "q") { exit(); return; }
     if (input === "?") { setShowHelp(true); return; }
     if (input === "/") { setSearchMode(true); setSearchQuery(""); return; }
@@ -676,6 +680,21 @@ function App({
             onClose={() => setTagPickerSession(null)}
           />
         </Box>
+      ) : fuzzyMode ? (
+        <FuzzyFinder
+          sessions={rawProjects.flatMap(p => p.sessions)}
+          width={termWidth}
+          height={listHeight}
+          onSelect={(session) => {
+            setFuzzyMode(false);
+            const idx = rows.findIndex(r => r.kind === "session" && r.session.sessionId === session.sessionId);
+            if (idx >= 0) {
+              const row = rows[idx];
+              if (row) setSelectedIndex(idx);
+            }
+          }}
+          onClose={() => setFuzzyMode(false)}
+        />
       ) : (
         <Box flexDirection="row">
           <Box flexDirection="column" width={leftWidth}>
