@@ -357,7 +357,7 @@ program
   .option("--branch <branch>", "Filter by git branch")
   .option("--project <name>", "Filter by project name")
   .option("--here", "Scope to sessions from current directory")
-  .option("--format <fmt>", "csv | json", "csv")
+  .option("--format <fmt>", "csv | json | sqlite", "csv")
   .option("--output <path>", "Write to file instead of stdout")
   .action(async (opts: {
     since: string;
@@ -398,13 +398,20 @@ program
     const metrics = getSessionMetricsCache();
 
     const fmt = opts.format.toLowerCase();
+    if (fmt === "sqlite") {
+      const { exportSqlite } = await import("./data/sqlite-export.js");
+      const outPath = opts.output || "rvu-export.db";
+      exportSqlite(projects, metrics, outPath);
+      if (opts.output) console.error(chalk.dim(`Wrote ${opts.output}`));
+      return;
+    }
     let content: string;
     if (fmt === "json") {
       content = exportJson(projects, metrics, range) + "\n";
     } else if (fmt === "csv") {
       content = exportCsv(projects, metrics, range);
     } else {
-      console.error(chalk.red(`Unknown format: ${opts.format}. Use csv or json.`));
+      console.error(chalk.red(`Unknown format: ${opts.format}. Use csv, json, or sqlite.`));
       process.exit(1);
     }
 
