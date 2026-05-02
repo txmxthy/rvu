@@ -48,6 +48,8 @@ import { ACCENT, ACCENT_SOFT, MUTED, DANGER, c } from "./theme.js";
 import { useMouse } from "./use-mouse.js";
 import { findPRForBranchAsync } from "../data/pr-links.js";
 import type { PRInfo } from "../data/pr-links.js";
+import { buildChains, getChainForSession } from "../data/chains.js";
+import type { ChainNode } from "../data/chains.js";
 
 // Extracted components
 import { Overview } from "./overview.js";
@@ -174,6 +176,7 @@ function App({
   const [budget, setBudget] = useState<Config["budget"]>(undefined);
   const [scopeMode, setScopeMode] = useState<ScopeMode>(initialScope ?? "work");
   const [pinnedIds, setPinnedIds] = useState<Set<string>>(new Set());
+  const [chainNode, setChainNode] = useState<ChainNode | null>(null);
   const patterns = personalPatterns ?? ["personal"];
   const [tagsMap, setTagsMap] = useState<Record<string, string[]>>({});
   const [tagPickerSession, setTagPickerSession] = useState<Session | null>(null);
@@ -281,6 +284,8 @@ function App({
       setMetrics(null);
       setLoading(false);
       void warmMetricsInBackground(p);
+      const allSessions = p.flatMap((proj) => proj.sessions);
+      void buildChains(allSessions);
     });
   }, [filter, scopeMode]);
 
@@ -314,7 +319,12 @@ function App({
 
   // Compute metrics for selected row
   useEffect(() => {
-    if (!selectedRow) { setMetrics(null); setMetricsLoading(false); setPrInfo(null); return; }
+    if (!selectedRow) { setMetrics(null); setMetricsLoading(false); setPrInfo(null); setChainNode(null); return; }
+    if (selectedRow.kind === "session") {
+      setChainNode(getChainForSession(selectedRow.session.sessionId) ?? null);
+    } else {
+      setChainNode(null);
+    }
     let cancelled = false;
     setMetrics(null);
     setMetricsLoading(true);
@@ -720,6 +730,7 @@ function App({
               width={rightWidth}
               height={listHeight}
               prInfo={prInfo}
+              chainNode={chainNode ?? undefined}
             />
           )}
         </Box>

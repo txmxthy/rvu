@@ -8,6 +8,7 @@ import type {
   ModelBreakdown,
   ToolCount,
 } from "../types.js";
+import type { ChainNode } from "../data/chains.js";
 import { CATEGORY_LABELS } from "../data/classifier.js";
 import {
   formatRelativeTime,
@@ -187,6 +188,7 @@ export function PreviewPane({
   width,
   height,
   prInfo,
+  chainNode,
 }: {
   target: PreviewTarget | null;
   metrics: SessionMetrics | null;
@@ -195,6 +197,7 @@ export function PreviewPane({
   width: number;
   height: number;
   prInfo?: { number: number; title: string; state: string; url: string } | null;
+  chainNode?: ChainNode;
 }) {
   if (!target) {
     return (
@@ -305,6 +308,18 @@ export function PreviewPane({
           <CountSection title="Shell Commands" color={SECTION_COLORS.shellCommands} items={metrics.shellCommands} barWidth={barWidth} nameWidth={nameWidth} max={8} />
           <CountSection title="MCP Servers" color={SECTION_COLORS.mcpServers} items={metrics.mcpServers} barWidth={barWidth} nameWidth={nameWidth} max={6} />
         </>
+      )}
+
+      {chainNode && (chainNode.parent || chainNode.children.length > 0) && (
+        <Box flexDirection="column" marginTop={1}>
+          <Text bold color={c(SECTION_COLORS.activity)}>Chain</Text>
+          {chainNode.parent && (
+            <Text color={c(MUTED)}>  parent: <Text color={c(ACCENT_SOFT)}>{chainNode.parent.slice(0, 8)}</Text></Text>
+          )}
+          {chainNode.children.length > 0 && (
+            <Text color={c(MUTED)}>  children: <Text color={c(ACCENT_SOFT)}>{chainNode.children.map(ch => ch.slice(0, 8)).join(", ")}</Text></Text>
+          )}
+        </Box>
       )}
     </Box>
   );
