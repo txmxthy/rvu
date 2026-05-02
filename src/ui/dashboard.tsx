@@ -46,6 +46,8 @@ import {
 import type { HeatmapMetric } from "../data/aggregation.js";
 import { ACCENT, ACCENT_SOFT, MUTED, DANGER, c } from "./theme.js";
 import { useMouse } from "./use-mouse.js";
+import { findPRForBranchAsync } from "../data/pr-links.js";
+import type { PRInfo } from "../data/pr-links.js";
 
 // Extracted components
 import { Overview } from "./overview.js";
@@ -164,6 +166,7 @@ function App({
   const [sandboxEnabled, setSandboxEnabled] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [pendingLaunch, setPendingLaunch] = useState<{ session: Session; branch: string } | null>(null);
+  const [prInfo, setPrInfo] = useState<PRInfo | null>(null);
   const [scopeMode, setScopeMode] = useState<ScopeMode>(initialScope ?? "work");
   const [pinnedIds, setPinnedIds] = useState<Set<string>>(new Set());
   const patterns = personalPatterns ?? ["personal"];
@@ -297,7 +300,7 @@ function App({
 
   // Compute metrics for selected row
   useEffect(() => {
-    if (!selectedRow) { setMetrics(null); setMetricsLoading(false); return; }
+    if (!selectedRow) { setMetrics(null); setMetricsLoading(false); setPrInfo(null); return; }
     let cancelled = false;
     setMetrics(null);
     setMetricsLoading(true);
@@ -307,6 +310,12 @@ function App({
     promise.then((data) => {
       if (!cancelled) { setMetrics(data); setMetricsLoading(false); setMetricsVersion((v) => v + 1); }
     });
+    if (selectedRow.kind === "session" && selectedRow.session.gitBranch) {
+      findPRForBranchAsync(selectedRow.session.gitBranch, selectedRow.session.projectPath)
+        .then((pr) => { if (!cancelled) setPrInfo(pr); });
+    } else {
+      setPrInfo(null);
+    }
     return () => { cancelled = true; };
   }, [selectedRow ? (selectedRow.kind === "session" ? `s:${selectedRow.session.sessionId}` : `p:${selectedRow.project.originalPath}`) : null]);
 
@@ -642,6 +651,7 @@ function App({
               spinner={spinner}
               width={rightWidth}
               height={listHeight}
+              prInfo={prInfo}
             />
           )}
         </Box>
