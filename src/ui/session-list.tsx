@@ -196,7 +196,7 @@ export function SessionList({
         const { glyph, color: iconColor } = iconForKind(row.session.titleKind);
         const cursor = selected ? "  ❯ " : "    ";
         const isPinned = pinnedIds?.has(row.session.sessionId) ?? false;
-        const titleText = (isPinned ? "📌 " : "") + (row.session.title || row.session.sessionId.slice(0, 8));
+        const titleText = (isPinned ? "⊛ " : "") + (row.session.title || row.session.sessionId.slice(0, 8));
         const metrics = metricsMap.get(row.session.sessionId);
         const nameParts = highlightMatches(titleText, searchQuery);
         const sessionTags = tagsMap?.[row.session.sessionId] ?? [];

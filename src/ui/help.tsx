@@ -6,7 +6,6 @@ import {
   HIGHLIGHT,
   MUTED,
   SUCCESS,
-  SECTION_COLORS,
   c,
 } from "./theme.js";
 
@@ -48,18 +47,11 @@ export function HelpOverlay({ width, height }: { width: number; height: number }
     ["W", "cycle scope"],
   ];
 
-  const icons: [string, string, string][] = [
-    ["★", HIGHLIGHT, "LLM summary"],
-    ["✎", HIGHLIGHT, "Local summary"],
-    ["📌", ACCENT_SOFT, "Pinned"],
-    ["LIVE", SUCCESS, "Active session"],
-    ["▸ / ▾", ACCENT, "Collapsed / expanded"],
-  ];
-
-  const colW = Math.min(38, Math.floor((width - 12) / 2));
-  const totalW = colW * 2 + 6;
+  const colW = Math.min(36, Math.floor((width - 12) / 2));
+  const totalW = colW * 2 + 8;
   const w = Math.min(totalW, width - 4);
-  const h = Math.min(Math.max(navBinds.length, featureBinds.length) + icons.length + 10, height - 2);
+  const maxRows = Math.max(navBinds.length, featureBinds.length);
+  const h = Math.min(maxRows + 6, height - 2);
 
   return (
     <Box
@@ -78,17 +70,19 @@ export function HelpOverlay({ width, height }: { width: number; height: number }
       <Box flexDirection="row">
         <Box flexDirection="column" width={colW}>
           <Text bold color={c(MUTED)}>Navigation</Text>
+          <Text> </Text>
           {navBinds.map(([key, desc]) => (
-            <Text key={key}>
+            <Text key={key} wrap="truncate-end">
               <Text bold color={c(HIGHLIGHT)}>{padRight(key, 14)}</Text>
               <Text color={c(MUTED)}>{desc}</Text>
             </Text>
           ))}
         </Box>
-        <Box flexDirection="column" width={colW} marginLeft={2}>
+        <Box flexDirection="column" width={colW} marginLeft={4}>
           <Text bold color={c(MUTED)}>Features</Text>
+          <Text> </Text>
           {featureBinds.map(([key, desc]) => (
-            <Text key={key}>
+            <Text key={key} wrap="truncate-end">
               <Text bold color={c(HIGHLIGHT)}>{padRight(key, 14)}</Text>
               <Text color={c(MUTED)}>{desc}</Text>
             </Text>
@@ -96,14 +90,13 @@ export function HelpOverlay({ width, height }: { width: number; height: number }
         </Box>
       </Box>
       <Text> </Text>
-      <Box flexDirection="row">
-        {icons.map(([glyph, colour, desc]) => (
-          <Text key={`${glyph}-${desc}`}>
-            <Text color={c(colour)}>{glyph}</Text>
-            <Text color={c(MUTED)}> {desc}  </Text>
-          </Text>
-        ))}
-      </Box>
+      <Text color={c(MUTED)}>
+        <Text color={c(HIGHLIGHT)}>★</Text> llm summary{"  "}
+        <Text color={c(HIGHLIGHT)}>✎</Text> local summary{"  "}
+        <Text color={c(ACCENT_SOFT)}>⊛</Text> pinned{"  "}
+        <Text color={c(SUCCESS)}>LIVE</Text> active{"  "}
+        <Text color={c(ACCENT)}>▸▾</Text> collapsed/expanded
+      </Text>
       <Text> </Text>
       <Text color={c(MUTED)}>any key to dismiss</Text>
     </Box>
