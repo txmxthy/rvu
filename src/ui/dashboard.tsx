@@ -163,6 +163,7 @@ function App({
   const [launcherKind, setLauncherKind] = useState<LauncherKind>("inline");
   const [sandboxEnabled, setSandboxEnabled] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
+  const [pendingLaunch, setPendingLaunch] = useState<{ session: Session; branch: string } | null>(null);
   const [scopeMode, setScopeMode] = useState<ScopeMode>(initialScope ?? "work");
   const [pinnedIds, setPinnedIds] = useState<Set<string>>(new Set());
   const patterns = personalPatterns ?? ["personal"];
@@ -205,6 +206,11 @@ function App({
         return;
       }
       const result = launchSession(session, kind, { fork, sandbox });
+      if (result.mode === "confirm") {
+        setPendingLaunch({ session, branch: result.confirmBranch! });
+        setFlash(`Create worktree for \`${result.confirmBranch}\`? [Enter=yes / Esc=cancel / o=tmux only]`);
+        return;
+      }
       setFlash(result.error ? `error: ${result.error}` : result.message ?? `launched (${label})`);
     },
     [launcherKind, sandboxEnabled, exit],
@@ -400,6 +406,32 @@ function App({
 
   useInput((input, key) => {
     if (previewSession) return;
+
+    if (pendingLaunch) {
+      if (key.return) {
+        const { session, branch } = pendingLaunch;
+        setPendingLaunch(null);
+        const sandbox = sandboxEnabled && launcherKind === "workmux";
+        const fork = session.isActive;
+        const result = launchSession(session, "workmux", { fork, sandbox, forceCreate: true });
+        setFlash(result.error ? `error: ${result.error}` : result.message ?? `created worktree for ${branch}`);
+        return;
+      }
+      if (input === "o") {
+        const { session } = pendingLaunch;
+        setPendingLaunch(null);
+        const fork = session.isActive;
+        const result = launchSession(session, "tmux", { fork });
+        setFlash(result.error ? `error: ${result.error}` : result.message ?? "launched (tmux)");
+        return;
+      }
+      if (key.escape) {
+        setPendingLaunch(null);
+        setFlash("cancelled");
+        return;
+      }
+      return;
+    }
 
     if (trendsMode) {
       if (input === "t" || key.escape || input === "q") { setTrendsMode(false); return; }

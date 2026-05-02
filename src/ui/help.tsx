@@ -31,6 +31,7 @@ export function HelpOverlay({ width, height }: { width: number; height: number }
     ["T", "toggle show empty/ghost sessions"],
     ["M", "load metrics for visible sessions"],
     ["L", "cycle launcher (inline → tmux → workmux → workmux sandbox)"],
+    ["Enter/o/Esc", "confirm prompt: create worktree / tmux only / cancel"],
     ["S", "generate summaries (spawns claude -p)"],
     ["1 / 3", "step period shorter / longer (today → 7d → 30d → 3m → 6m → 1y → all)"],
     ["2", "reset period to 7 days"],
