@@ -15,8 +15,7 @@ function padRight(s: string, n: number): string {
 
 export function HelpOverlay({ width, height }: { width: number; height: number }) {
   const navBinds: [string, string][] = [
-    ["j / ↓", "move down"],
-    ["k / ↑", "move up"],
+    ["j / k", "move down / up"],
     ["gg / G", "top / bottom"],
     ["Enter", "resume / toggle"],
     ["Space / h / l", "collapse / expand"],
@@ -64,7 +63,7 @@ export function HelpOverlay({ width, height }: { width: number; height: number }
       paddingY={1}
     >
       <Text bold color={c(ACCENT_SOFT)}>
-        ◉ rvu · keybindings
+        rvu - keybindings
       </Text>
       <Text> </Text>
       <Box flexDirection="row">
@@ -91,11 +90,7 @@ export function HelpOverlay({ width, height }: { width: number; height: number }
       </Box>
       <Text> </Text>
       <Text color={c(MUTED)}>
-        <Text color={c(HIGHLIGHT)}>★</Text> llm summary{"  "}
-        <Text color={c(HIGHLIGHT)}>✎</Text> local summary{"  "}
-        <Text color={c(ACCENT_SOFT)}>⊛</Text> pinned{"  "}
-        <Text color={c(SUCCESS)}>LIVE</Text> active{"  "}
-        <Text color={c(ACCENT)}>▸▾</Text> collapsed/expanded
+        * llm summary  + local summary  ^ pinned  <Text color={c(SUCCESS)}>LIVE</Text> active
       </Text>
       <Text> </Text>
       <Text color={c(MUTED)}>any key to dismiss</Text>
