@@ -15,50 +15,50 @@ function padRight(s: string, n: number): string {
 }
 
 export function HelpOverlay({ width, height }: { width: number; height: number }) {
-  const keybinds: [string, string][] = [
+  const navBinds: [string, string][] = [
     ["j / ↓", "move down"],
     ["k / ↑", "move up"],
     ["gg / G", "top / bottom"],
-    ["Enter", "resume session / toggle project"],
-    ["Space / h / l", "collapse / expand project"],
-    ["zc / zo / za", "collapse all / expand all / toggle"],
-    ["/", "search (esc to clear)"],
-    ["f", "fuzzy finder (search all sessions)"],
-    ["s", "cycle sort: recent → count → cost → a–z"],
-    ["P", "toggle pin (pinned sessions float to top)"],
-    ["t", "trends & calendar (m: chart metric, M: heatmap metric)"],
-    ["w", "worktree health view"],
-    ["v", "preview session transcript (Enter to resume)"],
-    ["F (in preview)", "fork the current session"],
-    ["#", "tag session (wip / blocked / review / shipped / starred)"],
-    ["T", "toggle show empty/ghost sessions"],
-    ["M", "load metrics for visible sessions"],
-    ["B", "show budget status"],
-    ["L", "cycle launcher (inline → tmux → workmux → workmux sandbox)"],
-    ["Enter/o/Esc", "confirm prompt: create worktree / tmux only / cancel"],
-    ["S", "generate summaries (spawns claude -p)"],
-    ["1 / 3", "step period shorter / longer (today → 7d → 30d → 3m → 6m → 1y → all)"],
-    ["2", "reset period to 7 days"],
-    ["mouse", "click to select, scroll wheel to navigate"],
-    ["?", "toggle this help"],
-    ["q / Ctrl-C", "quit"],
+    ["Enter", "resume / toggle"],
+    ["Space / h / l", "collapse / expand"],
+    ["zc / zo / za", "collapse/expand all"],
+    ["/", "search (esc clear)"],
+    ["s", "cycle sort"],
+    ["1 / 3", "period shorter/longer"],
+    ["2", "reset to 7 days"],
+    ["mouse", "click, scroll"],
+    ["?", "this help"],
+    ["q", "quit"],
+  ];
+
+  const featureBinds: [string, string][] = [
+    ["f", "fuzzy finder"],
+    ["v", "preview transcript"],
+    ["F (preview)", "fork session"],
+    ["t", "trends & calendar"],
+    ["w", "worktree health"],
+    ["P", "pin/unpin session"],
+    ["#", "tag session"],
+    ["B", "budget status"],
+    ["L", "cycle launcher"],
+    ["S", "generate summaries"],
+    ["M", "load all metrics"],
+    ["T", "show empty sessions"],
+    ["W", "cycle scope"],
   ];
 
   const icons: [string, string, string][] = [
-    ["★", HIGHLIGHT, "Claude-generated or LLM summary available"],
-    ["✎", HIGHLIGHT, "Local summary (rvu summarize)"],
-    ["❯", ACCENT_SOFT, "Slash-command session"],
-    ["¶", SECTION_COLORS.coreTools, "Document paste (markdown heading)"],
-    ["◆", SECTION_COLORS.shellCommands, "Commit-hash paste"],
-    ["{", SECTION_COLORS.mcpServers, "Code-block paste"],
-    ["●", MUTED, "Plain-prose first message"],
-    ["○", MUTED, "Empty session (no usable prompt)"],
-    ["▸ / ▾", ACCENT, "Project collapsed / expanded"],
-    ["LIVE", SUCCESS, "Session active — Enter forks the conversation"],
+    ["★", HIGHLIGHT, "LLM summary"],
+    ["✎", HIGHLIGHT, "Local summary"],
+    ["📌", ACCENT_SOFT, "Pinned"],
+    ["LIVE", SUCCESS, "Active session"],
+    ["▸ / ▾", ACCENT, "Collapsed / expanded"],
   ];
 
-  const w = Math.min(72, Math.max(50, width - 8));
-  const h = Math.min(keybinds.length + icons.length + 10, height - 2);
+  const colW = Math.min(38, Math.floor((width - 12) / 2));
+  const totalW = colW * 2 + 6;
+  const w = Math.min(totalW, width - 4);
+  const h = Math.min(Math.max(navBinds.length, featureBinds.length) + icons.length + 10, height - 2);
 
   return (
     <Box
@@ -74,29 +74,37 @@ export function HelpOverlay({ width, height }: { width: number; height: number }
         ◉ rvu · keybindings
       </Text>
       <Text> </Text>
-      {keybinds.map(([key, desc]) => (
-        <Text key={key}>
-          <Text bold color={c(HIGHLIGHT)}>
-            {padRight(key, 16)}
+      <Box flexDirection="row">
+        <Box flexDirection="column" width={colW}>
+          <Text bold color={c(MUTED)}>Navigation</Text>
+          {navBinds.map(([key, desc]) => (
+            <Text key={key}>
+              <Text bold color={c(HIGHLIGHT)}>{padRight(key, 14)}</Text>
+              <Text color={c(MUTED)}>{desc}</Text>
+            </Text>
+          ))}
+        </Box>
+        <Box flexDirection="column" width={colW} marginLeft={2}>
+          <Text bold color={c(MUTED)}>Features</Text>
+          {featureBinds.map(([key, desc]) => (
+            <Text key={key}>
+              <Text bold color={c(HIGHLIGHT)}>{padRight(key, 14)}</Text>
+              <Text color={c(MUTED)}>{desc}</Text>
+            </Text>
+          ))}
+        </Box>
+      </Box>
+      <Text> </Text>
+      <Box flexDirection="row">
+        {icons.map(([glyph, colour, desc]) => (
+          <Text key={`${glyph}-${desc}`}>
+            <Text color={c(colour)}>{glyph}</Text>
+            <Text color={c(MUTED)}> {desc}  </Text>
           </Text>
-          <Text color={c(MUTED)}>{desc}</Text>
-        </Text>
-      ))}
-      <Text> </Text>
-      <Text bold color={c(ACCENT_SOFT)}>
-        icons
-      </Text>
-      <Text> </Text>
-      {icons.map(([glyph, colour, desc]) => (
-        <Text key={`${glyph}-${desc}`}>
-          <Text color={c(colour)}>{padRight(glyph, 8)}</Text>
-          <Text color={c(MUTED)}>{desc}</Text>
-        </Text>
-      ))}
+        ))}
+      </Box>
       <Text> </Text>
       <Text color={c(MUTED)}>any key to dismiss</Text>
-      <Text> </Text>
-      <Text color={c(MUTED)}>by <Text color={c(ACCENT_SOFT)}>@txmxthy</Text> · github.com/txmxthy/rvu</Text>
     </Box>
   );
 }

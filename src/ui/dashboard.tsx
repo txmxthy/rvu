@@ -271,7 +271,7 @@ function App({
   const leftWidth = wide ? Math.floor(termWidth * 0.55) : termWidth;
   const rightWidth = wide ? termWidth - leftWidth : 0;
   const overviewLines = !trendsMode ? 3 : 0;
-  const listHeight = Math.max(5, termHeight - 2);
+  const listHeight = Math.max(5, termHeight - 3);
   const spinner = useSpinner(metricsLoading);
 
   // Load sessions
