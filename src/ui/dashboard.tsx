@@ -54,6 +54,7 @@ import { PreviewPane } from "./preview-pane.js";
 import type { PreviewTarget } from "./preview-pane.js";
 import { StatusBar } from "./status-bar.js";
 import { HelpOverlay } from "./help.js";
+import { Breadcrumb } from "./breadcrumb.js";
 
 // ============================================================================
 // Hooks
@@ -497,6 +498,8 @@ function App({
         scopeLabel={herePath ? shortProjectName(herePath) : undefined}
         scopeMode={scopeMode}
       />
+
+      <Breadcrumb selectedRow={selectedRow ?? null} />
 
       {previewSession ? (
         <TranscriptPreview
