@@ -18,6 +18,8 @@ export function Header({
   matchCount,
   searchMode,
   searchQuery,
+  renameMode,
+  renameText,
   batchLoading,
   summaryProgress,
   spinner,
@@ -30,6 +32,8 @@ export function Header({
   matchCount: number | null;
   searchMode: boolean;
   searchQuery: string;
+  renameMode?: boolean;
+  renameText?: string;
   batchLoading: boolean;
   summaryProgress: { done: number; total: number } | null;
   spinner: string;
@@ -83,6 +87,12 @@ export function Header({
         {searchMode && (
           <>
             <Text color={c(HIGHLIGHT)}>/{searchQuery}</Text>
+            <Text color={c(MUTED)}>█</Text>
+          </>
+        )}
+        {renameMode && (
+          <>
+            <Text color={c(HIGHLIGHT)}>rename: {renameText}</Text>
             <Text color={c(MUTED)}>█</Text>
           </>
         )}

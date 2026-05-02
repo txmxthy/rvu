@@ -32,6 +32,7 @@ export function HelpOverlay({ width, height }: { width: number; height: number }
   ];
 
   const featureBinds: [string, string][] = [
+    ["r", "rename session"],
     ["f", "fuzzy finder"],
     ["v", "preview transcript"],
     ["F (preview)", "fork session"],

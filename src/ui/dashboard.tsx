@@ -32,7 +32,7 @@ import { loadPins, togglePin } from "../data/pins.js";
 import { launchSession } from "../launcher/launcher.js";
 import type { LauncherKind, ScopeMode, Config } from "../config/config.js";
 import { getConfig, saveConfig, LAUNCHER_DISPLAY, nextScopeMode } from "../config/config.js";
-import { summarizeBatch } from "../data/summaries.js";
+import { summarizeBatch, setSummary } from "../data/summaries.js";
 import { sanitizeProjects } from "../data/demo.js";
 import { TrendsView, nextTrendsMetric } from "./trends.js";
 import type { TrendsMetric } from "./trends.js";
@@ -168,6 +168,8 @@ function App({
   const [previewSession, setPreviewSession] = useState<Session | null>(null);
   const [searchMode, setSearchMode] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [renameMode, setRenameMode] = useState(false);
+  const [renameText, setRenameText] = useState("");
   const [loading, setLoading] = useState(true);
   const [showHelp, setShowHelp] = useState(false);
   const [fuzzyMode, setFuzzyMode] = useState(false);
@@ -494,6 +496,27 @@ function App({
       return;
     }
 
+    if (renameMode) {
+      if (key.escape) { setRenameMode(false); setRenameText(""); return; }
+      if (key.return) {
+        const row = rows[selectedIndex];
+        if (row?.kind === "session" && renameText.trim()) {
+          const s = row.session;
+          void setSummary(s.sessionId, renameText.trim());
+          s.title = renameText.trim();
+          s.titleKind = "user";
+          setSummaryRefresh((v) => v + 1);
+          setFlash(`renamed → ${renameText.trim()}`);
+        }
+        setRenameMode(false);
+        setRenameText("");
+        return;
+      }
+      if (key.backspace || key.delete) { setRenameText((t) => t.slice(0, -1)); return; }
+      if (input && !key.ctrl && !key.meta) { setRenameText((t) => t + input); }
+      return;
+    }
+
     if (pendingZ) {
       setPendingZ(false);
       if (input === "c") setCollapsed(new Set(projects.map((p) => p.originalPath)));
@@ -507,6 +530,11 @@ function App({
       return;
     }
 
+    if (input === "r") {
+      const row = rows[selectedIndex];
+      if (row?.kind === "session") { setRenameMode(true); setRenameText(row.session.title || ""); }
+      return;
+    }
     if (input === "f") { setFuzzyMode(true); return; }
     if (input === "q") { exit(); return; }
     if (input === "?") { setShowHelp(true); return; }
@@ -624,6 +652,8 @@ function App({
         matchCount={matchCount}
         searchMode={searchMode}
         searchQuery={searchQuery}
+        renameMode={renameMode}
+        renameText={renameText}
         batchLoading={batchLoading}
         summaryProgress={summaryProgress}
         spinner={spinner}
