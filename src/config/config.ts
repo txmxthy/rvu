@@ -29,6 +29,8 @@ export interface Config {
   sandbox?: boolean;
   // Path patterns that mark a project as "personal" (case-insensitive substring match).
   personalPatterns?: string[];
+  // Cost budget alerts (USD).
+  budget?: { daily?: number; weekly?: number; monthly?: number };
 }
 
 export function getPersonalPatterns(cfg: Config): string[] {

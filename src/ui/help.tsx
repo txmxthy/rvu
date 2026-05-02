@@ -30,6 +30,7 @@ export function HelpOverlay({ width, height }: { width: number; height: number }
     ["F (in preview)", "fork the current session"],
     ["T", "toggle show empty/ghost sessions"],
     ["M", "load metrics for visible sessions"],
+    ["B", "show budget status"],
     ["L", "cycle launcher (inline → tmux → workmux → workmux sandbox)"],
     ["Enter/o/Esc", "confirm prompt: create worktree / tmux only / cancel"],
     ["S", "generate summaries (spawns claude -p)"],
