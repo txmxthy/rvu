@@ -13,6 +13,32 @@ function pad(s: string, n: number): string {
   return s.length >= n ? s.slice(0, n) : s + " ".repeat(n - s.length);
 }
 
+function KeyColumn({ title, binds, width }: {
+  title: string;
+  binds: [string, string][];
+  width: number;
+}) {
+  return (
+    <Box
+      width={width}
+      flexDirection="column"
+      borderStyle="round"
+      borderColor={c(ACCENT)}
+      paddingX={2}
+      paddingY={1}
+    >
+      <Text color={c(ACCENT_SOFT)}>{title}</Text>
+      <Text> </Text>
+      {binds.map(([key, desc]) => (
+        <Text key={key} wrap="truncate-end">
+          <Text bold color={c(HIGHLIGHT)}>{pad(key, 14)}</Text>
+          <Text color={c(MUTED)}>{desc}</Text>
+        </Text>
+      ))}
+    </Box>
+  );
+}
+
 export function HelpOverlay({ width, height }: { width: number; height: number }) {
   const nav: [string, string][] = [
     ["j / k", "move down / up"],
@@ -46,49 +72,18 @@ export function HelpOverlay({ width, height }: { width: number; height: number }
     ["W", "cycle scope"],
   ];
 
-  const w = Math.min(78, Math.max(60, width - 4));
-  const colW = Math.floor((w - 10) / 2);
-  const maxRows = Math.max(nav.length, feat.length);
-  const h = Math.min(maxRows + 8, height - 2);
+  const totalW = Math.min(80, width - 2);
+  const colW = Math.floor(totalW / 2);
 
   return (
-    <Box
-      width={w}
-      height={h}
-      flexDirection="column"
-      borderStyle="round"
-      borderColor={c(ACCENT)}
-      paddingX={2}
-      paddingY={1}
-    >
-      <Text bold color={c(ACCENT_SOFT)}>rvu - keybindings</Text>
-      <Text> </Text>
+    <Box flexDirection="column">
       <Box flexDirection="row">
-        <Box flexDirection="column" width={colW}>
-          <Text bold color={c(MUTED)}>Navigation</Text>
-          <Text> </Text>
-          {nav.map(([key, desc]) => (
-            <Text key={key} wrap="truncate-end">
-              <Text bold color={c(HIGHLIGHT)}>{pad(key, 14)}</Text>
-              <Text color={c(MUTED)}>{desc}</Text>
-            </Text>
-          ))}
-        </Box>
-        <Box flexDirection="column" width={colW} marginLeft={4}>
-          <Text bold color={c(MUTED)}>Features</Text>
-          <Text> </Text>
-          {feat.map(([key, desc]) => (
-            <Text key={key} wrap="truncate-end">
-              <Text bold color={c(HIGHLIGHT)}>{pad(key, 14)}</Text>
-              <Text color={c(MUTED)}>{desc}</Text>
-            </Text>
-          ))}
-        </Box>
+        <KeyColumn title="Navigation" binds={nav} width={colW} />
+        <KeyColumn title="Features" binds={feat} width={colW} />
       </Box>
-      <Text> </Text>
-      <Text color={c(MUTED)}>* llm  + local  ^ pinned  <Text color={c(SUCCESS)}>LIVE</Text> active</Text>
-      <Text> </Text>
-      <Text color={c(MUTED)}>any key to dismiss</Text>
+      <Text color={c(MUTED)}>
+        {"  "}* llm  + local  ^ pinned  <Text color={c(SUCCESS)}>LIVE</Text> active  |  any key to dismiss
+      </Text>
     </Box>
   );
 }
