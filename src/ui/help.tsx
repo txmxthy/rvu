@@ -9,91 +9,74 @@ import {
   c,
 } from "./theme.js";
 
-function padRight(s: string, n: number): string {
+function pad(s: string, n: number): string {
   return s.length >= n ? s.slice(0, n) : s + " ".repeat(n - s.length);
 }
 
+function KeyLine({ k, desc }: { k: string; desc: string }) {
+  return (
+    <Text>
+      {"  "}
+      <Text bold color={c(HIGHLIGHT)}>{pad(k, 14)}</Text>
+      <Text color={c(MUTED)}>{desc}</Text>
+    </Text>
+  );
+}
+
 export function HelpOverlay({ width, height }: { width: number; height: number }) {
-  const navBinds: [string, string][] = [
+  // Left column: navigation, right column: features
+  // Rendered as pre-formatted lines to avoid Ink width bugs
+  const nav: [string, string][] = [
     ["j / k", "move down / up"],
     ["gg / G", "top / bottom"],
     ["Enter", "resume / toggle"],
-    ["Space / h / l", "collapse / expand"],
-    ["zc / zo / za", "collapse/expand all"],
+    ["Space/h/l", "collapse / expand"],
+    ["zc/zo/za", "collapse/expand all"],
     ["/", "search (esc clear)"],
     ["s", "cycle sort"],
-    ["1 / 3", "period shorter/longer"],
+    ["1 / 3", "period +/-"],
     ["2", "reset to 7 days"],
     ["mouse", "click, scroll"],
     ["?", "this help"],
     ["q", "quit"],
   ];
 
-  const featureBinds: [string, string][] = [
+  const feat: [string, string][] = [
     ["r", "rename session"],
     ["f", "fuzzy finder"],
     ["v", "preview transcript"],
-    ["F (preview)", "fork session"],
+    ["F (in v)", "fork session"],
     ["t", "trends & calendar"],
     ["w", "worktree health"],
     ["P", "pin/unpin session"],
     ["#", "tag session"],
     ["B", "budget status"],
     ["L", "cycle launcher"],
-    ["S", "generate summaries"],
+    ["S", "gen summaries"],
     ["M", "load all metrics"],
-    ["T", "show empty sessions"],
+    ["T", "show empty"],
     ["W", "cycle scope"],
   ];
 
-  const colW = Math.min(36, Math.floor((width - 12) / 2));
-  const totalW = colW * 2 + 8;
-  const w = Math.min(totalW, width - 4);
-  const maxRows = Math.max(navBinds.length, featureBinds.length);
-  const h = Math.min(maxRows + 6, height - 2);
-
   return (
-    <Box
-      width={w}
-      height={h}
-      flexDirection="column"
-      borderStyle="round"
-      borderColor={c(ACCENT)}
-      paddingX={2}
-      paddingY={1}
-    >
-      <Text bold color={c(ACCENT_SOFT)}>
-        rvu - keybindings
-      </Text>
+    <Box flexDirection="column" paddingX={1}>
+      <Text> </Text>
+      <Text color={c(ACCENT_SOFT)}> {"  "}rvu - keybindings</Text>
       <Text> </Text>
       <Box flexDirection="row">
-        <Box flexDirection="column" width={colW}>
-          <Text bold color={c(MUTED)}>Navigation</Text>
-          <Text> </Text>
-          {navBinds.map(([key, desc]) => (
-            <Text key={key} wrap="truncate-end">
-              <Text bold color={c(HIGHLIGHT)}>{padRight(key, 14)}</Text>
-              <Text color={c(MUTED)}>{desc}</Text>
-            </Text>
-          ))}
+        <Box flexDirection="column" marginRight={4}>
+          <Text color={c(MUTED)}>  {"  "}Navigation</Text>
+          {nav.map(([k, d]) => <KeyLine key={k} k={k} desc={d} />)}
         </Box>
-        <Box flexDirection="column" width={colW} marginLeft={4}>
-          <Text bold color={c(MUTED)}>Features</Text>
-          <Text> </Text>
-          {featureBinds.map(([key, desc]) => (
-            <Text key={key} wrap="truncate-end">
-              <Text bold color={c(HIGHLIGHT)}>{padRight(key, 14)}</Text>
-              <Text color={c(MUTED)}>{desc}</Text>
-            </Text>
-          ))}
+        <Box flexDirection="column">
+          <Text color={c(MUTED)}>  {"  "}Features</Text>
+          {feat.map(([k, d]) => <KeyLine key={k} k={k} desc={d} />)}
         </Box>
       </Box>
       <Text> </Text>
-      <Text color={c(MUTED)}>
-        * llm summary  + local summary  ^ pinned  <Text color={c(SUCCESS)}>LIVE</Text> active
-      </Text>
+      <Text color={c(MUTED)}>  {"  "}* llm  + local  ^ pinned  <Text color={c(SUCCESS)}>LIVE</Text> active</Text>
       <Text> </Text>
-      <Text color={c(MUTED)}>any key to dismiss</Text>
+      <Text color={c(MUTED)}>  {"  "}any key to dismiss</Text>
     </Box>
   );
 }
