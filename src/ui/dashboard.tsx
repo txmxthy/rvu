@@ -249,6 +249,7 @@ function App({
         sessions: p.sessions.filter((s) => {
           if (showTrivial) return true;
           if (s.titleKind === "empty" && s.fileSize < 2000 && (s.messageCount ?? 0) === 0) return false;
+          if (s.isHeadless) return false;
           return true;
         }),
       }))

@@ -14,6 +14,23 @@ import { shortProjectName } from "../ui/format.js";
 import { extractTitle } from "./title.js";
 import { loadAllSummaries, RVU_SUMMARY_MARKER } from "./summaries.js";
 
+/** Quick check: does this session have only one real user prompt? */
+async function checkHeadless(filePath: string): Promise<boolean> {
+  try {
+    const rl = createInterface({ input: createReadStream(filePath), crlfDelay: Infinity });
+    let realUserTurns = 0;
+    for await (const line of rl) {
+      if (!line.includes('"type":"user"')) continue;
+      if (line.includes("tool_result")) continue;
+      realUserTurns++;
+      if (realUserTurns >= 2) { rl.close(); return false; }
+    }
+    return realUserTurns <= 1;
+  } catch {
+    return false;
+  }
+}
+
 function isRvuSummarizerSession(firstPrompt: string): boolean {
   if (!firstPrompt) return false;
   return firstPrompt.includes(RVU_SUMMARY_MARKER);
@@ -130,12 +147,14 @@ async function scanProjectDir(
           const t = rvuSummary
             ? { title: rvuSummary, kind: "user" as const, subtitle: undefined }
             : extractTitle(e.firstPrompt, e.summary);
+          const headless = await checkHeadless(e.fullPath);
           sessions.push({
             ...e,
             fileSize,
             projectName: "", // Set later
             isActive: now - e.fileMtime < 60_000,
             isWorktree: false,
+            isHeadless: headless,
             title: t.title,
             titleKind: t.kind,
             titleSubtitle: t.subtitle,
@@ -190,6 +209,7 @@ async function scanProjectDir(
             const t = rvuSummary
               ? { title: rvuSummary, kind: "user" as const, subtitle: undefined }
               : extractTitle(firstPrompt, "");
+            const headless = await checkHeadless(filePath);
             sessions.push({
               sessionId,
               fullPath: filePath,
@@ -205,6 +225,7 @@ async function scanProjectDir(
               isSidechain: false,
               projectName: "", // Set later
               isActive: now - mtime < 60_000,
+              isHeadless: headless,
               isWorktree: false,
               title: t.title,
               titleKind: t.kind,
