@@ -3,6 +3,7 @@ import chalk from "chalk";
 import { parseTimeRange, getFilterLabel, filterByHere, filterByScope } from "./data/filter.js";
 import { scanAllSessions, totalSessionCount, flattenSessions } from "./data/scanner.js";
 import { renderDashboard } from "./ui/dashboard.js";
+import { runPicker } from "./ui/picker.js";
 import type { FilterOptions } from "./types.js";
 import type { SortMode } from "./data/sort.js";
 import { SORT_MODES } from "./data/sort.js";
@@ -357,7 +358,7 @@ program
   .option("--branch <branch>", "Filter by git branch")
   .option("--project <name>", "Filter by project name")
   .option("--here", "Scope to sessions from current directory")
-  .option("--format <fmt>", "csv | json", "csv")
+  .option("--format <fmt>", "csv | json | sqlite", "csv")
   .option("--output <path>", "Write to file instead of stdout")
   .action(async (opts: {
     since: string;
@@ -398,13 +399,20 @@ program
     const metrics = getSessionMetricsCache();
 
     const fmt = opts.format.toLowerCase();
+    if (fmt === "sqlite") {
+      const { exportSqlite } = await import("./data/sqlite-export.js");
+      const outPath = opts.output || "rvu-export.db";
+      exportSqlite(projects, metrics, outPath);
+      if (opts.output) console.error(chalk.dim(`Wrote ${opts.output}`));
+      return;
+    }
     let content: string;
     if (fmt === "json") {
       content = exportJson(projects, metrics, range) + "\n";
     } else if (fmt === "csv") {
       content = exportCsv(projects, metrics, range);
     } else {
-      console.error(chalk.red(`Unknown format: ${opts.format}. Use csv or json.`));
+      console.error(chalk.red(`Unknown format: ${opts.format}. Use csv, json, or sqlite.`));
       process.exit(1);
     }
 
@@ -519,6 +527,31 @@ program
     console.log(chalk.dim(`Config: ${configPath()}`));
   });
 
+// Budget subcommand: set / show / clear cost budget alerts
+program
+  .command("budget")
+  .description("Set cost budget alerts (USD)")
+  .option("--daily <amount>", "Daily budget in USD")
+  .option("--weekly <amount>", "Weekly budget in USD")
+  .option("--monthly <amount>", "Monthly budget in USD")
+  .option("--clear", "Clear all budget settings")
+  .action(async (opts) => {
+    if (opts.clear) { await saveConfig({ budget: null }); console.log(chalk.dim("Budget cleared")); return; }
+    const budget: Record<string, number> = {};
+    if (opts.daily) budget.daily = parseFloat(opts.daily);
+    if (opts.weekly) budget.weekly = parseFloat(opts.weekly);
+    if (opts.monthly) budget.monthly = parseFloat(opts.monthly);
+    if (Object.keys(budget).length === 0) {
+      const cfg = await getConfig();
+      if (!cfg.budget) { console.log(chalk.dim("No budget set. Use --daily, --weekly, or --monthly.")); return; }
+      // Show current
+      for (const [k, v] of Object.entries(cfg.budget)) console.log(`${k}: $${v}`);
+      return;
+    }
+    await saveConfig({ budget });
+    console.log(chalk.dim("Budget saved:"), budget);
+  });
+
 // Sandbox subcommand group
 const sandbox = program
   .command("sandbox")
@@ -553,5 +586,80 @@ sandbox
   .command("destroy")
   .description("Remove sandbox image and back up config")
   .action(() => sandboxDestroy());
+
+// Pick: interactive session picker, prints result to stdout for piping
+program
+  .command("pick")
+  .description("Pick a session interactively (prints to stdout for piping)")
+  .option("--since <duration>", "Time filter", "7 days")
+  .option("--branch <branch>", "Filter by git branch")
+  .option("--project <name>", "Filter by project name")
+  .option("--here", "Scope to sessions from current directory")
+  .option("--format <fmt>", "Output: id | json | resume-cmd", "id")
+  .action(async (opts: {
+    since: string;
+    branch?: string;
+    project?: string;
+    here?: boolean;
+    format: string;
+  }) => {
+    const { filter } = buildFilter(opts);
+    let projects = await scanAllSessions(filter);
+    if (opts.here || globalHere) projects = filterByHere(projects, process.cwd());
+    projects = filterByScope(projects, globalScope, personalPatterns);
+    const sessions = flattenSessions(projects);
+
+    if (sessions.length === 0) {
+      process.stderr.write(chalk.dim("No sessions found. Try a wider filter.\n"));
+      process.exit(1);
+    }
+
+    const session = await runPicker(sessions);
+
+    if (!session) {
+      process.exit(1);
+    }
+
+    const fmt = opts.format.toLowerCase();
+    if (fmt === "json") {
+      process.stdout.write(JSON.stringify(session, null, 2) + "\n");
+    } else if (fmt === "resume-cmd") {
+      process.stdout.write(`claude --resume ${session.sessionId}\n`);
+    } else {
+      process.stdout.write(session.sessionId + "\n");
+    }
+  });
+
+// Share: anonymised HTML export
+program
+  .command("share")
+  .description("Generate anonymised HTML usage report")
+  .option("--since <duration>", "Time filter", "30 days")
+  .option("--output <path>", "Write to file instead of stdout")
+  .action(async (opts: { since: string; output?: string }) => {
+    const range = parseTimeRange(opts.since);
+    let projects = await scanAllSessions(range);
+    projects = filterByScope(projects, globalScope, personalPatterns);
+    const sessions = flattenSessions(projects);
+    const queue = [...sessions];
+    async function worker(): Promise<void> {
+      while (queue.length > 0) {
+        const s = queue.shift();
+        if (s) try { await enrichSession(s); } catch { /* skip */ }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(4, queue.length) }, () => worker()));
+
+    const { generateShareHtml } = await import("./data/share.js");
+    const html = generateShareHtml(projects, getSessionMetricsCache(), range.since, range.until);
+
+    if (opts.output) {
+      const { writeFile } = await import("node:fs/promises");
+      await writeFile(opts.output, html);
+      console.error(chalk.dim(`Wrote ${opts.output}`));
+    } else {
+      process.stdout.write(html);
+    }
+  });
 
 program.parse();

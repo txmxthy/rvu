@@ -8,6 +8,7 @@ import type {
   ModelBreakdown,
   ToolCount,
 } from "../types.js";
+import type { ChainNode } from "../data/chains.js";
 import { CATEGORY_LABELS } from "../data/classifier.js";
 import {
   formatRelativeTime,
@@ -186,6 +187,8 @@ export function PreviewPane({
   spinner,
   width,
   height,
+  prInfo,
+  chainNode,
 }: {
   target: PreviewTarget | null;
   metrics: SessionMetrics | null;
@@ -193,6 +196,8 @@ export function PreviewPane({
   spinner: string;
   width: number;
   height: number;
+  prInfo?: { number: number; title: string; state: string; url: string } | null;
+  chainNode?: ChainNode;
 }) {
   if (!target) {
     return (
@@ -225,6 +230,13 @@ export function PreviewPane({
               <Text color={c(MUTED)}>Dir:      </Text>
               <Text>{truncate(target.session.projectPath, maxW - 10)}</Text>
             </Box>
+            {prInfo && (
+              <Box>
+                <Text color={c(MUTED)}>PR:       </Text>
+                <Text color={c(SUCCESS)}>#{prInfo.number}</Text>
+                <Text color={c(MUTED)}> ({prInfo.state}) — {truncate(prInfo.title, maxW - 20)}</Text>
+              </Box>
+            )}
             <Box>
               <Text color={c(MUTED)}>Duration: </Text>
               <Text>{formatDuration(target.session.created, target.session.modified)}</Text>
@@ -296,6 +308,18 @@ export function PreviewPane({
           <CountSection title="Shell Commands" color={SECTION_COLORS.shellCommands} items={metrics.shellCommands} barWidth={barWidth} nameWidth={nameWidth} max={8} />
           <CountSection title="MCP Servers" color={SECTION_COLORS.mcpServers} items={metrics.mcpServers} barWidth={barWidth} nameWidth={nameWidth} max={6} />
         </>
+      )}
+
+      {chainNode && (chainNode.parent || chainNode.children.length > 0) && (
+        <Box flexDirection="column" marginTop={1}>
+          <Text bold color={c(SECTION_COLORS.activity)}>Chain</Text>
+          {chainNode.parent && (
+            <Text color={c(MUTED)}>  parent: <Text color={c(ACCENT_SOFT)}>{chainNode.parent.slice(0, 8)}</Text></Text>
+          )}
+          {chainNode.children.length > 0 && (
+            <Text color={c(MUTED)}>  children: <Text color={c(ACCENT_SOFT)}>{chainNode.children.map(ch => ch.slice(0, 8)).join(", ")}</Text></Text>
+          )}
+        </Box>
       )}
     </Box>
   );

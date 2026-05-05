@@ -42,6 +42,8 @@ export interface Session {
   titleSubtitle?: string;
   // True when this session originated from a workmux __worktrees directory
   isWorktree: boolean;
+  // True when the session has only one real user prompt (likely claude -p)
+  isHeadless: boolean;
 }
 
 export interface Project {

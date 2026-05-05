@@ -15,6 +15,7 @@ import {
   CATEGORY_COLORS,
   c,
 } from "./theme.js";
+import { TAG_COLORS } from "../data/tags.js";
 
 // ============================================================================
 // Row model
@@ -115,6 +116,8 @@ export function SessionList({
   scrollOffset,
   searchQuery,
   metricsMap,
+  pinnedIds,
+  tagsMap,
 }: {
   rows: Row[];
   selectedIndex: number;
@@ -123,6 +126,8 @@ export function SessionList({
   scrollOffset: number;
   searchQuery: string;
   metricsMap: Map<string, SessionMetrics>;
+  pinnedIds?: Set<string>;
+  tagsMap?: Record<string, string[]>;
 }) {
   const visibleRows = rows.slice(scrollOffset, scrollOffset + height);
 
@@ -190,9 +195,11 @@ export function SessionList({
 
         const { glyph, color: iconColor } = iconForKind(row.session.titleKind);
         const cursor = selected ? "  ❯ " : "    ";
-        const titleText = row.session.title || row.session.sessionId.slice(0, 8);
+        const isPinned = pinnedIds?.has(row.session.sessionId) ?? false;
+        const titleText = (isPinned ? "⊛ " : "") + (row.session.title || row.session.sessionId.slice(0, 8));
         const metrics = metricsMap.get(row.session.sessionId);
         const nameParts = highlightMatches(titleText, searchQuery);
+        const sessionTags = tagsMap?.[row.session.sessionId] ?? [];
 
         const branch = row.session.gitBranch
           ? (row.session.isWorktree ? "≡" : "") + truncate(row.session.gitBranch, 12)
@@ -216,6 +223,9 @@ export function SessionList({
                     ),
                   )}
                 </Text>
+                {sessionTags.map((tag) => (
+                  <Text key={tag} color={c(TAG_COLORS[tag] ?? HIGHLIGHT)}>{` [${tag.toUpperCase()}]`}</Text>
+                ))}
               </Text>
             </Box>
             <Box flexShrink={0} marginRight={1}>

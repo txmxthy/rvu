@@ -28,10 +28,11 @@ import {
 import { shortProjectName } from "./format.js";
 import { sortProjects, nextSortMode } from "../data/sort.js";
 import type { SortMode } from "../data/sort.js";
+import { loadPins, togglePin } from "../data/pins.js";
 import { launchSession } from "../launcher/launcher.js";
-import type { LauncherKind, ScopeMode } from "../config/config.js";
+import type { LauncherKind, ScopeMode, Config } from "../config/config.js";
 import { getConfig, saveConfig, LAUNCHER_DISPLAY, nextScopeMode } from "../config/config.js";
-import { summarizeBatch } from "../data/summaries.js";
+import { summarizeBatch, setSummary } from "../data/summaries.js";
 import { sanitizeProjects } from "../data/demo.js";
 import { TrendsView, nextTrendsMetric } from "./trends.js";
 import type { TrendsMetric } from "./trends.js";
@@ -44,6 +45,11 @@ import {
 } from "../data/aggregation.js";
 import type { HeatmapMetric } from "../data/aggregation.js";
 import { ACCENT, ACCENT_SOFT, MUTED, DANGER, c } from "./theme.js";
+import { useMouse } from "./use-mouse.js";
+import { findPRForBranchAsync } from "../data/pr-links.js";
+import type { PRInfo } from "../data/pr-links.js";
+import { buildChains, getChainForSession } from "../data/chains.js";
+import type { ChainNode } from "../data/chains.js";
 
 // Extracted components
 import { Overview } from "./overview.js";
@@ -54,6 +60,9 @@ import { PreviewPane } from "./preview-pane.js";
 import type { PreviewTarget } from "./preview-pane.js";
 import { StatusBar } from "./status-bar.js";
 import { HelpOverlay } from "./help.js";
+import { TagPicker } from "./tag-picker.js";
+import { loadTags, toggleTag } from "../data/tags.js";
+import { FuzzyFinder } from "./fuzzy.js";
 
 // ============================================================================
 // Hooks
@@ -153,17 +162,27 @@ function App({
   const [previewSession, setPreviewSession] = useState<Session | null>(null);
   const [searchMode, setSearchMode] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [renameMode, setRenameMode] = useState(false);
+  const [renameText, setRenameText] = useState("");
   const [loading, setLoading] = useState(true);
   const [showHelp, setShowHelp] = useState(false);
+  const [fuzzyMode, setFuzzyMode] = useState(false);
   const [pendingG, setPendingG] = useState(false);
   const [pendingZ, setPendingZ] = useState(false);
   const [launcherKind, setLauncherKind] = useState<LauncherKind>("inline");
   const [sandboxEnabled, setSandboxEnabled] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
+  const [pendingLaunch, setPendingLaunch] = useState<{ session: Session; branch: string } | null>(null);
+  const [prInfo, setPrInfo] = useState<PRInfo | null>(null);
+  const [budget, setBudget] = useState<Config["budget"]>(undefined);
   const [scopeMode, setScopeMode] = useState<ScopeMode>(initialScope ?? "work");
+  const [pinnedIds, setPinnedIds] = useState<Set<string>>(new Set());
+  const [chainNode, setChainNode] = useState<ChainNode | null>(null);
   const patterns = personalPatterns ?? ["personal"];
+  const [tagsMap, setTagsMap] = useState<Record<string, string[]>>({});
+  const [tagPickerSession, setTagPickerSession] = useState<Session | null>(null);
 
-  // Resolve launcher + sandbox from config
+  // Resolve launcher + sandbox + budget from config
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -171,8 +190,19 @@ function App({
       if (cancelled) return;
       setLauncherKind(initialLauncher ?? cfg.launcher ?? "inline");
       setSandboxEnabled(cfg.sandbox ?? false);
+      setBudget(cfg.budget ?? undefined);
     })();
     return () => { cancelled = true; };
+  }, []);
+
+  // Load pins on mount
+  useEffect(() => {
+    loadPins().then((pins) => setPinnedIds(pins));
+  }, []);
+
+  // Load tags on mount
+  useEffect(() => {
+    loadTags().then(setTagsMap);
   }, []);
 
   // Auto-dismiss flash
@@ -196,6 +226,11 @@ function App({
         return;
       }
       const result = launchSession(session, kind, { fork, sandbox });
+      if (result.mode === "confirm") {
+        setPendingLaunch({ session, branch: result.confirmBranch! });
+        setFlash(`Create worktree for \`${result.confirmBranch}\`? [Enter=yes / Esc=cancel / o=tmux only]`);
+        return;
+      }
       setFlash(result.error ? `error: ${result.error}` : result.message ?? `launched (${label})`);
     },
     [launcherKind, sandboxEnabled, exit],
@@ -214,12 +249,13 @@ function App({
         sessions: p.sessions.filter((s) => {
           if (showTrivial) return true;
           if (s.titleKind === "empty" && s.fileSize < 2000 && (s.messageCount ?? 0) === 0) return false;
+          if (s.isHeadless) return false;
           return true;
         }),
       }))
       .filter((p) => p.sessions.length > 0);
-    return sortProjects(filtered, sortMode, getSessionMetricsCache());
-  }, [rawProjects, sortMode, summaryRefresh, showTrivial, metricsVersion]);
+    return sortProjects(filtered, sortMode, getSessionMetricsCache(), pinnedIds);
+  }, [rawProjects, sortMode, summaryRefresh, showTrivial, metricsVersion, pinnedIds]);
 
   const rows = useMemo(() => buildRows(projects, collapsed), [projects, collapsed]);
 
@@ -238,7 +274,8 @@ function App({
   // Load sessions
   useEffect(() => {
     setLoading(true);
-    scanAllSessions(filter).then((scanned) => {
+    const tagsGetterRef = (sessionId: string) => tagsMap[sessionId] ?? [];
+    scanAllSessions(filter, filter.search ? tagsGetterRef : undefined).then((scanned) => {
       let p = herePath ? filterByHere(scanned, herePath) : scanned;
       p = filterByScope(p, scopeMode, patterns);
       if (demo) p = sanitizeProjects(p);
@@ -249,6 +286,8 @@ function App({
       setMetrics(null);
       setLoading(false);
       void warmMetricsInBackground(p);
+      const allSessions = p.flatMap((proj) => proj.sessions);
+      void buildChains(allSessions);
     });
   }, [filter, scopeMode]);
 
@@ -282,7 +321,12 @@ function App({
 
   // Compute metrics for selected row
   useEffect(() => {
-    if (!selectedRow) { setMetrics(null); setMetricsLoading(false); return; }
+    if (!selectedRow) { setMetrics(null); setMetricsLoading(false); setPrInfo(null); setChainNode(null); return; }
+    if (selectedRow.kind === "session") {
+      setChainNode(getChainForSession(selectedRow.session.sessionId) ?? null);
+    } else {
+      setChainNode(null);
+    }
     let cancelled = false;
     setMetrics(null);
     setMetricsLoading(true);
@@ -292,6 +336,12 @@ function App({
     promise.then((data) => {
       if (!cancelled) { setMetrics(data); setMetricsLoading(false); setMetricsVersion((v) => v + 1); }
     });
+    if (selectedRow.kind === "session" && selectedRow.session.gitBranch) {
+      findPRForBranchAsync(selectedRow.session.gitBranch, selectedRow.session.projectPath)
+        .then((pr) => { if (!cancelled) setPrInfo(pr); });
+    } else {
+      setPrInfo(null);
+    }
     return () => { cancelled = true; };
   }, [selectedRow ? (selectedRow.kind === "session" ? `s:${selectedRow.session.sessionId}` : `p:${selectedRow.project.originalPath}`) : null]);
 
@@ -354,6 +404,20 @@ function App({
     else if (next >= scrollOffset + listHeight - 1) setScrollOffset(Math.max(0, next - listHeight + 2));
   }, [rows.length, selectedIndex, scrollOffset, listHeight]);
 
+  const mouseEvent = useMouse();
+
+  useEffect(() => {
+    if (!mouseEvent) return;
+    if (mouseEvent.type === "wheel-up") { moveSelection(-1); return; }
+    if (mouseEvent.type === "wheel-down") { moveSelection(1); return; }
+    if (mouseEvent.type === "press") {
+      // Header takes ~1 line, overview ~3 lines = offset 4
+      const listOffset = 4;
+      const rowIdx = scrollOffset + (mouseEvent.y - listOffset);
+      if (rowIdx >= 0 && rowIdx < rows.length) setSelectedIndex(rowIdx);
+    }
+  }, [mouseEvent]);
+
   const toggleCollapsed = useCallback((project: Project) => {
     setCollapsed((prev) => {
       const next = new Set(prev);
@@ -376,7 +440,35 @@ function App({
   // ========================================================================
 
   useInput((input, key) => {
+    if (tagPickerSession) return;
+    if (fuzzyMode) return;
     if (previewSession) return;
+
+    if (pendingLaunch) {
+      if (key.return) {
+        const { session, branch } = pendingLaunch;
+        setPendingLaunch(null);
+        const sandbox = sandboxEnabled && launcherKind === "workmux";
+        const fork = session.isActive;
+        const result = launchSession(session, "workmux", { fork, sandbox, forceCreate: true });
+        setFlash(result.error ? `error: ${result.error}` : result.message ?? `created worktree for ${branch}`);
+        return;
+      }
+      if (input === "o") {
+        const { session } = pendingLaunch;
+        setPendingLaunch(null);
+        const fork = session.isActive;
+        const result = launchSession(session, "tmux", { fork });
+        setFlash(result.error ? `error: ${result.error}` : result.message ?? "launched (tmux)");
+        return;
+      }
+      if (key.escape) {
+        setPendingLaunch(null);
+        setFlash("cancelled");
+        return;
+      }
+      return;
+    }
 
     if (trendsMode) {
       if (input === "t" || key.escape || input === "q") { setTrendsMode(false); return; }
@@ -397,6 +489,27 @@ function App({
       return;
     }
 
+    if (renameMode) {
+      if (key.escape) { setRenameMode(false); setRenameText(""); return; }
+      if (key.return) {
+        const row = rows[selectedIndex];
+        if (row?.kind === "session" && renameText.trim()) {
+          const s = row.session;
+          void setSummary(s.sessionId, renameText.trim());
+          s.title = renameText.trim();
+          s.titleKind = "user";
+          setSummaryRefresh((v) => v + 1);
+          setFlash(`renamed → ${renameText.trim()}`);
+        }
+        setRenameMode(false);
+        setRenameText("");
+        return;
+      }
+      if (key.backspace || key.delete) { setRenameText((t) => t.slice(0, -1)); return; }
+      if (input && !key.ctrl && !key.meta) { setRenameText((t) => t + input); }
+      return;
+    }
+
     if (pendingZ) {
       setPendingZ(false);
       if (input === "c") setCollapsed(new Set(projects.map((p) => p.originalPath)));
@@ -410,6 +523,12 @@ function App({
       return;
     }
 
+    if (input === "r") {
+      const row = rows[selectedIndex];
+      if (row?.kind === "session") { setRenameMode(true); setRenameText(row.session.title || ""); }
+      return;
+    }
+    if (input === "f") { setFuzzyMode(true); return; }
     if (input === "q") { exit(); return; }
     if (input === "?") { setShowHelp(true); return; }
     if (input === "/") { setSearchMode(true); setSearchQuery(""); return; }
@@ -436,11 +555,23 @@ function App({
     }
     if (input === " ") { const row = rows[selectedIndex]; if (row?.kind === "project") toggleCollapsed(row.project); return; }
     if (input === "s") { setSortMode((m) => nextSortMode(m)); return; }
+    if (input === "P") {
+      const row = rows[selectedIndex];
+      if (row?.kind === "session") {
+        togglePin(row.session.sessionId).then((pins) => {
+          setPinnedIds(new Set(pins));
+          const isPinned = pins.has(row.session.sessionId);
+          setFlash(isPinned ? "pinned 📌" : "unpinned");
+        });
+      }
+      return;
+    }
     if (input === "M") { batchCompute(); return; }
     if (input === "S") { batchSummarize(); return; }
     if (input === "T") { setShowTrivial((v) => !v); return; }
     if (input === "t") { setTrendsMode(true); void loadCalendarData(); return; }
     if (input === "v") { const row = rows[selectedIndex]; if (row?.kind === "session") setPreviewSession(row.session); return; }
+    if (input === "#") { const row = rows[selectedIndex]; if (row?.kind === "session") setTagPickerSession(row.session); return; }
     if (input === "W") {
       const next = nextScopeMode(scopeMode);
       setScopeMode(next);
@@ -453,6 +584,28 @@ function App({
       setLauncherKind(next.launcher); setSandboxEnabled(next.sandbox);
       void saveConfig({ launcher: next.launcher, sandbox: next.sandbox });
       setFlash(`launcher: ${next.label}`); return;
+    }
+    if (input === "B") {
+      if (!budget) { setFlash("no budget set — use: rvu budget --daily N"); return; }
+      const parts: string[] = [];
+      const lower = sinceLabel.toLowerCase();
+      if (budget.daily != null) {
+        const pct = budget.daily > 0 ? (overviewStats.totalCost / budget.daily) * 100 : 0;
+        const marker = lower.includes("today") ? " ◀" : "";
+        parts.push(`daily $${overviewStats.totalCost.toFixed(2)}/$${budget.daily} (${pct.toFixed(0)}%)${marker}`);
+      }
+      if (budget.weekly != null) {
+        const pct = budget.weekly > 0 ? (overviewStats.totalCost / budget.weekly) * 100 : 0;
+        const marker = (lower.includes("week") || lower === "7 days") ? " ◀" : "";
+        parts.push(`weekly $${overviewStats.totalCost.toFixed(2)}/$${budget.weekly} (${pct.toFixed(0)}%)${marker}`);
+      }
+      if (budget.monthly != null) {
+        const pct = budget.monthly > 0 ? (overviewStats.totalCost / budget.monthly) * 100 : 0;
+        const marker = lower.includes("month") ? " ◀" : "";
+        parts.push(`monthly $${overviewStats.totalCost.toFixed(2)}/$${budget.monthly} (${pct.toFixed(0)}%)${marker}`);
+      }
+      setFlash(parts.join("  |  "));
+      return;
     }
     if (input === "1") { const n = nextPeriod(periodIndex, -1); if (n !== periodIndex) { setPeriodIndex(n); switchFilter(PERIOD_CYCLE[n]!); } return; }
     if (input === "2") { const d = defaultPeriodIndex(); setPeriodIndex(d); switchFilter(PERIOD_CYCLE[d]!); return; }
@@ -491,6 +644,8 @@ function App({
         matchCount={matchCount}
         searchMode={searchMode}
         searchQuery={searchQuery}
+        renameMode={renameMode}
+        renameText={renameText}
         batchLoading={batchLoading}
         summaryProgress={summaryProgress}
         spinner={spinner}
@@ -505,6 +660,21 @@ function App({
           height={listHeight}
           onResume={() => { const s = previewSession; setPreviewSession(null); performLaunch(s); }}
           onClose={() => setPreviewSession(null)}
+          onFork={() => {
+            const s = previewSession;
+            if (!s) return;
+            setPreviewSession(null);
+            setFlash("Forking session…");
+            const kind = launcherKind;
+            const sandbox = sandboxEnabled && kind === "workmux";
+            if (kind === "inline") {
+              exit();
+              setTimeout(() => { launchSession(s, "inline", { fork: true }); process.exit(0); }, 50);
+              return;
+            }
+            const result = launchSession(s, kind, { fork: true, sandbox });
+            setFlash(result.error ? `error: ${result.error}` : result.message ?? "forked");
+          }}
         />
       ) : trendsMode ? (
         <TrendsView
@@ -536,10 +706,37 @@ function App({
         <Box paddingX={2} paddingY={1}>
           <HelpOverlay width={termWidth} height={listHeight} />
         </Box>
+      ) : tagPickerSession ? (
+        <Box paddingX={2} paddingY={1}>
+          <TagPicker
+            session={tagPickerSession}
+            currentTags={tagsMap[tagPickerSession.sessionId] ?? []}
+            onToggle={(tag) => {
+              const sessionId = tagPickerSession.sessionId;
+              toggleTag(sessionId, tag).then((updated) => setTagsMap(updated));
+            }}
+            onClose={() => setTagPickerSession(null)}
+          />
+        </Box>
+      ) : fuzzyMode ? (
+        <FuzzyFinder
+          sessions={rawProjects.flatMap(p => p.sessions)}
+          width={termWidth}
+          height={listHeight}
+          onSelect={(session) => {
+            setFuzzyMode(false);
+            const idx = rows.findIndex(r => r.kind === "session" && r.session.sessionId === session.sessionId);
+            if (idx >= 0) {
+              const row = rows[idx];
+              if (row) setSelectedIndex(idx);
+            }
+          }}
+          onClose={() => setFuzzyMode(false)}
+        />
       ) : (
         <Box flexDirection="row">
           <Box flexDirection="column" width={leftWidth}>
-            <Overview stats={overviewStats} />
+            <Overview stats={overviewStats} budget={budget} periodLabel={sinceLabel} />
             <SessionList
               rows={rows}
               selectedIndex={selectedIndex}
@@ -548,6 +745,8 @@ function App({
               scrollOffset={scrollOffset}
               searchQuery={searchQuery}
               metricsMap={metricsMap}
+              pinnedIds={pinnedIds}
+              tagsMap={tagsMap}
             />
           </Box>
           {wide && (
@@ -558,6 +757,8 @@ function App({
               spinner={spinner}
               width={rightWidth}
               height={listHeight}
+              prInfo={prInfo}
+              chainNode={chainNode ?? undefined}
             />
           )}
         </Box>

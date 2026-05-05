@@ -6,89 +6,83 @@ import {
   HIGHLIGHT,
   MUTED,
   SUCCESS,
-  SECTION_COLORS,
   c,
 } from "./theme.js";
 
-function padRight(s: string, n: number): string {
+function pad(s: string, n: number): string {
   return s.length >= n ? s.slice(0, n) : s + " ".repeat(n - s.length);
 }
 
-export function HelpOverlay({ width, height }: { width: number; height: number }) {
-  const keybinds: [string, string][] = [
-    ["j / ↓", "move down"],
-    ["k / ↑", "move up"],
-    ["gg / G", "top / bottom"],
-    ["Enter", "resume session / toggle project"],
-    ["Space / h / l", "collapse / expand project"],
-    ["zc / zo / za", "collapse all / expand all / toggle"],
-    ["/", "search (esc to clear)"],
-    ["s", "cycle sort: recent → count → cost → a–z"],
-    ["t", "trends & calendar (m: chart metric, M: heatmap metric)"],
-    ["v", "preview session transcript (Enter to resume)"],
-    ["T", "toggle show empty/ghost sessions"],
-    ["M", "load metrics for visible sessions"],
-    ["L", "cycle launcher (inline → tmux → workmux → workmux sandbox)"],
-    ["S", "generate summaries (spawns claude -p)"],
-    ["1 / 3", "step period shorter / longer (today → 7d → 30d → 3m → 6m → 1y → all)"],
-    ["2", "reset period to 7 days"],
-    ["?", "toggle this help"],
-    ["q / Ctrl-C", "quit"],
-  ];
-
-  const icons: [string, string, string][] = [
-    ["★", HIGHLIGHT, "Claude-generated or LLM summary available"],
-    ["✎", HIGHLIGHT, "Local summary (rvu summarize)"],
-    ["❯", ACCENT_SOFT, "Slash-command session"],
-    ["¶", SECTION_COLORS.coreTools, "Document paste (markdown heading)"],
-    ["◆", SECTION_COLORS.shellCommands, "Commit-hash paste"],
-    ["{", SECTION_COLORS.mcpServers, "Code-block paste"],
-    ["●", MUTED, "Plain-prose first message"],
-    ["○", MUTED, "Empty session (no usable prompt)"],
-    ["▸ / ▾", ACCENT, "Project collapsed / expanded"],
-    ["LIVE", SUCCESS, "Session active — Enter forks the conversation"],
-  ];
-
-  const w = Math.min(72, Math.max(50, width - 8));
-  const h = Math.min(keybinds.length + icons.length + 10, height - 2);
-
+function KeyColumn({ title, binds, width }: {
+  title: string;
+  binds: [string, string][];
+  width: number;
+}) {
   return (
     <Box
-      width={w}
-      height={h}
+      width={width}
       flexDirection="column"
       borderStyle="round"
       borderColor={c(ACCENT)}
       paddingX={2}
       paddingY={1}
     >
-      <Text bold color={c(ACCENT_SOFT)}>
-        ◉ rvu · keybindings
-      </Text>
+      <Text color={c(ACCENT_SOFT)}>{title}</Text>
       <Text> </Text>
-      {keybinds.map(([key, desc]) => (
-        <Text key={key}>
-          <Text bold color={c(HIGHLIGHT)}>
-            {padRight(key, 16)}
-          </Text>
+      {binds.map(([key, desc]) => (
+        <Text key={key} wrap="truncate-end">
+          <Text bold color={c(HIGHLIGHT)}>{pad(key, 14)}</Text>
           <Text color={c(MUTED)}>{desc}</Text>
         </Text>
       ))}
-      <Text> </Text>
-      <Text bold color={c(ACCENT_SOFT)}>
-        icons
+    </Box>
+  );
+}
+
+export function HelpOverlay({ width, height }: { width: number; height: number }) {
+  const nav: [string, string][] = [
+    ["j / k", "move down / up"],
+    ["gg / G", "top / bottom"],
+    ["Enter", "resume / toggle"],
+    ["Space/h/l", "collapse / expand"],
+    ["zc/zo/za", "collapse/expand all"],
+    ["/", "search (esc clear)"],
+    ["s", "cycle sort"],
+    ["1 / 3", "period +/-"],
+    ["2", "reset to 7 days"],
+    ["mouse", "click, scroll"],
+    ["?", "this help"],
+    ["q", "quit"],
+  ];
+
+  const feat: [string, string][] = [
+    ["r", "rename session"],
+    ["f", "fuzzy finder"],
+    ["v", "preview transcript"],
+    ["F (in v)", "fork session"],
+    ["t", "trends & calendar"],
+    ["P", "pin/unpin session"],
+    ["#", "tag session"],
+    ["B", "budget status"],
+    ["L", "cycle launcher"],
+    ["S", "gen summaries"],
+    ["M", "load all metrics"],
+    ["T", "show empty"],
+    ["W", "cycle scope"],
+  ];
+
+  const totalW = Math.min(80, width - 2);
+  const colW = Math.floor(totalW / 2);
+
+  return (
+    <Box flexDirection="column">
+      <Box flexDirection="row">
+        <KeyColumn title="Navigation" binds={nav} width={colW} />
+        <KeyColumn title="Features" binds={feat} width={colW} />
+      </Box>
+      <Text color={c(MUTED)}>
+        {"  "}* llm  + local  ^ pinned  <Text color={c(SUCCESS)}>LIVE</Text> active  |  any key to dismiss
       </Text>
-      <Text> </Text>
-      {icons.map(([glyph, colour, desc]) => (
-        <Text key={`${glyph}-${desc}`}>
-          <Text color={c(colour)}>{padRight(glyph, 8)}</Text>
-          <Text color={c(MUTED)}>{desc}</Text>
-        </Text>
-      ))}
-      <Text> </Text>
-      <Text color={c(MUTED)}>any key to dismiss</Text>
-      <Text> </Text>
-      <Text color={c(MUTED)}>by <Text color={c(ACCENT_SOFT)}>@txmxthy</Text> · github.com/txmxthy/rvu</Text>
     </Box>
   );
 }
