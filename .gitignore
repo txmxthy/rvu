@@ -1,11 +1,12 @@
-node_modules/
-dist/
-*.log
+.claude/
 .DS_Store
 .env
 .env.local
-*.tsbuildinfo
-.idea/ >> .gitignore
 .idea/
-.claude/
+.idea/ >> .gitignore
+*.log
+*.tsbuildinfo
+dist/
 IDEAS.md
+IMPLEMENTED.md
+node_modules/
