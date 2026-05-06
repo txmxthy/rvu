@@ -22,8 +22,8 @@ Read-only. Never modifies `~/.claude/`.
 ## Install
 
 ```bash
-npm install -g rvu
-npx rvu                # or run without installing
+npm install -g @txmxthy/rvu
+npx @txmxthy/rvu                # or run without installing
 ```
 
 Requires Node.js 18+ and Claude Code installed (`~/.claude/projects/` must exist).
