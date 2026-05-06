@@ -3,6 +3,8 @@
 <p align="center">The context-switch tool for Claude Code. Pick up where you left off.</p>
 
 <p align="center">
+  <a href="https://www.npmjs.com/package/rvu"><img src="https://img.shields.io/npm/v/rvu.svg" alt="npm version" /></a>
+  <a href="https://www.npmjs.com/package/rvu"><img src="https://img.shields.io/npm/dt/rvu.svg" alt="downloads" /></a>
   <a href="https://github.com/txmxthy/rvu"><img src="https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg" alt="node version" /></a>
   <a href="https://github.com/txmxthy/rvu/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-blue.svg" alt="license" /></a>
 </p>
@@ -20,8 +22,8 @@ Read-only. Never modifies `~/.claude/`.
 ## Install
 
 ```bash
-git clone https://github.com/txmxthy/rvu
-cd rvu && npm install && npm run build && npm link
+npm install -g rvu
+npx rvu                # or run without installing
 ```
 
 Requires Node.js 18+ and Claude Code installed (`~/.claude/projects/` must exist).

@@ -8,3 +8,4 @@ dist/
 .idea/ >> .gitignore
 .idea/
 .claude/
+IDEAS.md

@@ -1,0 +1,12 @@
+imgs/
+sandbox/
+FEATURE-REQUESTS.md
+IDEAS.md
+CONTRIBUTING.md
+CHANGELOG.md
+.github/
+tsconfig.json
+tsup.config.ts
+src/
+*.tsbuildinfo
+.DS_Store
